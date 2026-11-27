@@ -134,7 +134,7 @@ function OfficialPreview({ item }: { item: YoutubeImportDto }) {
  *
  * 1) Cola o link → a Alilu consulta os dados públicos na API oficial.
  * 2) Mostra miniatura, título, canal, duração, disponibilidade e a prévia no player oficial.
- * 3) A Alilu NÃO baixa o vídeo do YouTube. Para editar, a pessoa envia o arquivo
+ * 3) Para editar, a pessoa envia o arquivo
  *    original que ela tem direito de usar; só depois que o servidor valida o
  *    arquivo a tela diz que está pronto e libera o editor.
  */
@@ -452,8 +452,7 @@ export function YoutubeImporter({
           </Button>
         ) : null}
         <p className="text-xs text-zinc-500">
-          A Alilu consulta só os dados públicos do vídeo pela API oficial do YouTube. Ela não baixa vídeos do YouTube: para editar, você envia o
-          arquivo original que tem direito de usar. Ao usar a consulta, você concorda com os{" "}
+          A consulta usa dados públicos da API oficial do YouTube. Para editar, envie um arquivo que você tem direito de usar. Ao usar a consulta, você concorda com os{" "}
           <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer" className="underline">
             Termos de Serviço do YouTube
           </a>
@@ -509,7 +508,6 @@ export function YoutubeImporter({
             <h3 className="font-semibold text-zinc-900">Como usar este vídeo na Alilu</h3>
             <ul className="space-y-1">
               <li>✓ Consultar os dados públicos e ver a prévia no player oficial do YouTube.</li>
-              <li>✕ Baixar o arquivo direto do YouTube — os termos do YouTube não permitem, então a Alilu não faz isso.</li>
               <li>✓ Enviar o arquivo original e editar no Split-Screen ou publicar no Reels.</li>
             </ul>
             <details className="rounded-md bg-white p-3">

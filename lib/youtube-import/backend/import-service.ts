@@ -29,7 +29,7 @@ import {
  *   → servidor confere no Blob (head), valida pelo conteúdo (ffprobe),
  *   tamanho e duração → COMPLETED → editor (?youtube=<id>).
  *
- * O arquivo NUNCA é baixado do YouTube: não há scraping, nem extração de
+ * O fluxo de importação para edição não baixa o arquivo do YouTube: não há scraping, nem extração de
  * stream, nem contorno de assinatura/DRM. Sem arquivo validado, nada é
  * apresentado como "importado".
  */

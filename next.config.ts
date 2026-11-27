@@ -104,6 +104,10 @@ const nextConfig: NextConfig = {
     "**/api/videos/instagram-import": ["./node_modules/ffprobe-static/bin/linux/x64/ffprobe"],
     // Importar do YouTube: validação (ffprobe) do arquivo ORIGINAL enviado pelo usuário.
     "**/api/videos/youtube-import": ["./node_modules/ffprobe-static/bin/linux/x64/ffprobe"],
+    "**/api/videos/youtube-import/download": [
+      "./build/youtube-download/yt-dlp",
+      "./node_modules/ffmpeg-static/ffmpeg",
+    ],
     // Reels no Facebook: ffprobe valida o vídeo (proporção/duração/fps) antes
     // do upload — no agendador e em "Publicar agora"/"Tentar novamente".
     "**/api/cron/instagram-publish": ["./node_modules/ffprobe-static/bin/linux/x64/ffprobe"],

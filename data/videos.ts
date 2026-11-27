@@ -82,11 +82,11 @@ export const videoTools: VideoTool[] = [
   },
   {
     id: "importar-youtube",
-    name: "Importar do YouTube",
-    shortName: "Importar YouTube",
+    name: "Baixar e importar do YouTube",
+    shortName: "Baixar do YouTube",
     path: "/videos/importar-youtube",
     description:
-      "Cole o link de um vídeo ou Short do YouTube para ver título, canal, duração e a prévia oficial. Depois envie o arquivo original (seu ou autorizado) e edite no Split-Screen ou publique no Reels.",
+      "Cole vários links de vídeos ou Shorts autorizados para baixar em MP4. Consulte a prévia ou importe um arquivo para editar no Split-Screen.",
     icon: "youtube",
     status: "ativo",
     indexable: false,

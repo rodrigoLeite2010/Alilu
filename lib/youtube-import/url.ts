@@ -9,8 +9,8 @@
  * parâmetros extras (t, si, feature, list, utm_…) e fragmento são descartados.
  *
  * O que sai daqui é SÓ o ID do vídeo (11 caracteres [A-Za-z0-9_-]). O servidor
- * nunca acessa a URL colada pelo usuário: ele monta a chamada à API oficial a
- * partir do ID validado — por isso não há superfície de SSRF neste fluxo.
+ * nunca acessa a URL colada pelo usuário: a consulta e o download usam o ID
+ * validado para montar os próprios endereços do YouTube.
  */
 
 export type YoutubeUrlKind = "video" | "short" | "live";

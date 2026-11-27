@@ -5,6 +5,7 @@ import { Container } from "@/components/ui/Container";
 import { AccountLoginGate } from "@/components/conta/AccountLoginGate";
 import { LinkButton } from "@/components/ui/Button";
 import { YoutubeImporter } from "@/components/youtube-import/YoutubeImporter";
+import { YoutubeDownloader } from "@/components/youtube-import/YoutubeDownloader";
 import { isAdminEmail } from "@/lib/admin/admin-access";
 import { canUseImporter } from "@/lib/billing/backend/automation-access-service";
 import { getImportSettings } from "@/lib/instagram-import/backend/import-repository";
@@ -15,8 +16,8 @@ import { serializeYoutubeImport } from "@/lib/youtube-import/backend/import-dto"
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Importar do YouTube — consultar vídeo e editar o arquivo original | Alilu",
-  description: "Cole o link de um vídeo ou Short do YouTube, veja os dados e a prévia oficial e envie o arquivo original para editar na Alilu.",
+  title: "Baixar e importar vídeos do YouTube | Alilu",
+  description: "Cole vários links do YouTube para baixar vídeos e Shorts em MP4. Use o importador para consultar os dados ou enviar um arquivo para edição.",
   robots: { index: false, follow: false },
 };
 
@@ -37,13 +38,9 @@ export default async function YoutubeImportPage() {
         <Link href="/videos" className="hover:underline">
           Vídeos
         </Link>{" "}
-        › Importar do YouTube
+        › YouTube
       </nav>
-      <h1 className="text-xl font-bold tracking-tight text-zinc-900 sm:text-3xl">Importar do YouTube</h1>
-      <p className="mt-2 text-sm text-zinc-600 sm:text-base">
-        Cole o link de um vídeo, Short ou live do YouTube para ver os dados e a prévia oficial. Para editar, envie o arquivo original — seu ou
-        autorizado pelo titular.
-      </p>
+      <h1 className="text-xl font-bold tracking-tight text-zinc-900 sm:text-3xl">Baixar e importar do YouTube</h1>
       <div className="mt-5 md:mt-8">
         {!userId ? (
           <AccountLoginGate returnPath="/videos/importar-youtube" />
@@ -55,13 +52,19 @@ export default async function YoutubeImportPage() {
             </div>
           </section>
         ) : (
-          <YoutubeImporter
-            userId={userId}
-            initialQuota={quota}
-            maxUploadMb={settings.maxImportedVideoSizeMb}
-            maxDurationMinutes={settings.maxImportedDurationMinutes}
-            initialHistory={history}
-          />
+          <div className="space-y-8">
+            <YoutubeDownloader />
+            <section aria-labelledby="youtube-import-title" className="space-y-3">
+              <h2 id="youtube-import-title" className="text-lg font-semibold text-zinc-900">Consultar ou importar para edição</h2>
+              <YoutubeImporter
+                userId={userId}
+                initialQuota={quota}
+                maxUploadMb={settings.maxImportedVideoSizeMb}
+                maxDurationMinutes={settings.maxImportedDurationMinutes}
+                initialHistory={history}
+              />
+            </section>
+          </div>
         )}
       </div>
     </Container>

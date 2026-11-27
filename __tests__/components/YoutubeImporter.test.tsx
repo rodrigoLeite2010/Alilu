@@ -85,7 +85,7 @@ describe("YoutubeImporter", () => {
     expect(screen.getByText("04:13")).toBeInTheDocument();
     expect(screen.getByText("Disponível publicamente")).toBeInTheDocument();
     expect(screen.getByRole("img")).toHaveAttribute("src", `https://i.ytimg.com/vi/${ID}/hqdefault.jpg`);
-    expect(screen.getByText(/os termos do YouTube não permitem/)).toBeInTheDocument();
+    expect(screen.getByText(/Enviar o arquivo original e editar no Split-Screen/)).toBeInTheDocument();
     expect(screen.getByText("2 de 50 consultas usadas hoje")).toBeInTheDocument();
     // Nada de "importado" antes de existir arquivo.
     expect(screen.queryByText(/pronto para edição/)).not.toBeInTheDocument();

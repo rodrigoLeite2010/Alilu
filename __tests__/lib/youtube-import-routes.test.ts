@@ -8,6 +8,10 @@ vi.mock("@/lib/admin/admin-access", () => ({ isAdminEmail: () => false }));
 const analyzeMock = vi.fn();
 const registerMock = vi.fn();
 const assertMock = vi.fn();
+const downloadMock = vi.fn();
+vi.mock("@/lib/youtube-import/backend/download-service", () => ({
+  downloadYoutubeVideo: (...args: unknown[]) => downloadMock(...args),
+}));
 vi.mock("@/lib/youtube-import/backend/import-service", async () => {
   const actual = await vi.importActual<typeof import("@/lib/youtube-import/backend/import-service")>("@/lib/youtube-import/backend/import-service");
   return {
@@ -29,6 +33,7 @@ const handleUploadPresignedMock = vi.fn();
 vi.mock("@vercel/blob/client", () => ({ handleUploadPresigned: (...a: unknown[]) => handleUploadPresignedMock(...a) }));
 
 const analyzeRoute = await import("@/app/api/videos/youtube-import/analyze/route");
+const downloadRoute = await import("@/app/api/videos/youtube-import/download/route");
 const fileRoute = await import("@/app/api/videos/youtube-import/[id]/file/route");
 const itemRoute = await import("@/app/api/videos/youtube-import/[id]/route");
 const uploadRoute = await import("@/app/api/videos/youtube-import/upload/route");
@@ -42,6 +47,7 @@ const post = (body: unknown) =>
 beforeEach(() => {
   authMock.mockReset();
   analyzeMock.mockReset();
+  downloadMock.mockReset();
   registerMock.mockReset();
   assertMock.mockReset().mockResolvedValue({ id: IMPORT_ID });
   handleUploadPresignedMock.mockReset();
@@ -52,10 +58,12 @@ describe("usuário não autenticado", () => {
   it("todas as rotas devolvem 401 e nada é executado", async () => {
     authMock.mockResolvedValue(null);
     expect((await analyzeRoute.POST(post({ url: "https://youtu.be/dQw4w9WgXcQ", authorized: true }))).status).toBe(401);
+    expect((await downloadRoute.POST(post({ url: "https://youtu.be/dQw4w9WgXcQ", authorized: true }))).status).toBe(401);
     expect((await fileRoute.POST(post({ blobUrl: "x", authorized: true }), params)).status).toBe(401);
     expect((await itemRoute.GET(new Request("https://alilu.com.br"), params)).status).toBe(401);
     expect((await itemRoute.DELETE(new Request("https://alilu.com.br"), params)).status).toBe(401);
     expect(analyzeMock).not.toHaveBeenCalled();
+    expect(downloadMock).not.toHaveBeenCalled();
     expect(registerMock).not.toHaveBeenCalled();
   });
 });
@@ -66,6 +74,19 @@ describe("usuário autenticado", () => {
   it("corpo inválido → 400", async () => {
     expect((await analyzeRoute.POST(post("{quebrado"))).status).toBe(400);
     expect((await analyzeRoute.POST(post([1, 2]))).status).toBe(400);
+  });
+
+  it("download exige autorização e passa apenas o ID validado ao serviço", async () => {
+    expect((await downloadRoute.POST(post({ url: "https://youtu.be/dQw4w9WgXcQ" }))).status).toBe(400);
+    expect((await downloadRoute.POST(post({ url: "https://example.org/video", authorized: true }))).status).toBe(400);
+    expect(downloadMock).not.toHaveBeenCalled();
+
+    const request = post({ url: "https://youtu.be/dQw4w9WgXcQ?list=playlist", authorized: true });
+    downloadMock.mockResolvedValue(new Response("mp4", { headers: { "Content-Type": "video/mp4" } }));
+    const result = await downloadRoute.POST(request);
+    expect(result.headers.get("Content-Type")).toBe("video/mp4");
+    expect(await result.text()).toBe("mp4");
+    expect(downloadMock).toHaveBeenCalledWith("user-1", "dQw4w9WgXcQ", request.signal);
   });
 
   it("erros de negócio viram status + código; isAdmin nunca vem do corpo", async () => {
