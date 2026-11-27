@@ -74,7 +74,7 @@ export function RadarCreateForm({ isAdmin = false }: { isAdmin?: boolean }) {
     }
   };
 
-  const create = async () => {
+  const create = async (openYoutube = false) => {
     setError(null);
     const problem = validate();
     if (problem) return setError(problem);
@@ -87,7 +87,7 @@ export function RadarCreateForm({ isAdmin = false }: { isAdmin?: boolean }) {
       });
       if (!response.ok) return setError(await readRadarApiError(response, "Não foi possível criar o radar."));
       const data = (await response.json()) as { radarId: string };
-      router.push(`/instagram/radar/${data.radarId}?criado=1`);
+      router.push(`/instagram/radar/${data.radarId}?criado=1${openYoutube ? "&aba=youtube" : ""}`);
     } catch {
       setError("Não foi possível criar o radar. Confira a conexão e tente de novo.");
     } finally {
@@ -108,6 +108,7 @@ export function RadarCreateForm({ isAdmin = false }: { isAdmin?: boolean }) {
       <div>
         <h1 className="text-xl font-semibold text-zinc-900">Novo Radar Instagram</h1>
         <p className="mt-1 text-sm text-zinc-600">Cole os links, escolha a conta e a frequência. O Alilu importa os vídeos autorizados e publica sozinho, mesmo com o navegador fechado.</p>
+        <p className="mt-2 text-sm text-zinc-600">Para configurar o YouTube, escolha a conta do Instagram deste Radar, deixe os links em branco e salve o rascunho para abrir a aba YouTube.</p>
       </div>
 
       <section className="space-y-2">
@@ -155,7 +156,7 @@ export function RadarCreateForm({ isAdmin = false }: { isAdmin?: boolean }) {
               {mode === "REFERENCE" ? " como referência (nada será baixado)" : ""}. O radar será criado como rascunho — as publicações só começam quando você ativar.
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
-              <button type="button" disabled={busy} onClick={create} className="min-h-11 rounded-md bg-zinc-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+              <button type="button" disabled={busy} onClick={() => void create()} className="min-h-11 rounded-md bg-zinc-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
                 Confirmar e adicionar à fila
               </button>
               <button type="button" disabled={busy} onClick={() => setConfirming(false)} className="min-h-11 rounded-md px-4 py-2 text-sm font-semibold ring-1 ring-zinc-300">
@@ -165,9 +166,16 @@ export function RadarCreateForm({ isAdmin = false }: { isAdmin?: boolean }) {
           </div>
         </div>
       ) : (
-        <button type="submit" disabled={busy} className="min-h-11 rounded-md bg-zinc-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
-          Visualizar a programação
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button type="submit" disabled={busy} className="min-h-11 rounded-md bg-zinc-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+            Visualizar a programação
+          </button>
+          {!linksText.trim() && (
+            <button type="button" disabled={busy} onClick={() => void create(true)} className="min-h-11 rounded-md px-4 py-2 text-sm font-semibold text-teal-800 ring-1 ring-teal-200 disabled:opacity-50">
+              Salvar rascunho e abrir YouTube
+            </button>
+          )}
+        </div>
       )}
     </form>
   );

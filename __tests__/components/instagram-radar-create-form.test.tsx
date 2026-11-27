@@ -122,4 +122,14 @@ describe("Novo Radar Instagram", () => {
     fireEvent.change(screen.getByLabelText(/Importar arquivo TXT/), { target: { files: [file] } });
     await waitFor(() => expect(screen.getByText(/link\(s\) reconhecido\(s\)/).textContent).toMatch(/^2 link/));
   });
+
+  it("abre o YouTube ao salvar um rascunho sem links do Instagram", async () => {
+    render(<RadarCreateForm />);
+    fireEvent.change(screen.getByLabelText("Nome"), { target: { value: "GtaYoutube" } });
+    fireEvent.click(await screen.findByRole("radio", { name: "@worldgta" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar rascunho e abrir YouTube" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/instagram/radar/r-1?criado=1&aba=youtube"));
+    const [, init] = fetchMock.mock.calls.find(([url, options]) => url === "/api/instagram-radars" && options?.method === "POST")!;
+    expect(JSON.parse(String(init.body))).toMatchObject({ instagramAccountId: GTA, links: "" });
+  });
 });

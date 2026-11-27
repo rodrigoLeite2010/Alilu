@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 
 interface PageProps {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ criado?: string; youtube?: string }>;
+  searchParams: Promise<{ criado?: string; youtube?: string; aba?: string }>;
 }
 
 export default async function InstagramRadarPanelPage({ params, searchParams }: PageProps) {
@@ -27,7 +27,7 @@ export default async function InstagramRadarPanelPage({ params, searchParams }: 
   }
   return (
     <div className="mx-auto max-w-5xl px-4 py-10">
-      <RadarPanel radarId={id} userId={session.user.id} justCreated={query.criado === "1"} youtubeResult={query.youtube} isAdmin={isAdminEmail(session.user.email)} />
+      <RadarPanel radarId={id} userId={session.user.id} justCreated={query.criado === "1"} youtubeResult={query.youtube} openYoutube={query.aba === "youtube"} isAdmin={isAdminEmail(session.user.email)} />
     </div>
   );
 }

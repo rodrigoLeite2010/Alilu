@@ -72,6 +72,8 @@ export function YoutubeRadarTab({ radarId, connectionResult, status, requireCapt
         setAuthorized(false);
       } else if (body.action === "publish_all") {
         setMessage(result.queued ? `${result.queued} vídeo(s) na fila para envio imediato. Acompanhe o progresso abaixo.` : "Nenhum vídeo elegível para enviar agora.");
+      } else if (body.action === "disconnect") {
+        setMessage("YouTube desconectado.");
       } else {
         setMessage(body.action === "retry" ? "Vídeo devolvido à fila." : "Legenda atualizada.");
       }
@@ -86,6 +88,7 @@ export function YoutubeRadarTab({ radarId, connectionResult, status, requireCapt
   if (!data) return <p className="text-sm text-zinc-600">{loadError || "Carregando fila do YouTube…"}</p>;
   if (!data.configured) return <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">A conexão com o YouTube ainda precisa ser configurada no Alilu.</p>;
   const channel = data.channel;
+  const connected = channel && !channel.disconnected;
   const archived = status === "ARCHIVED";
   const eligible = data.jobs.filter((job) => job.status === "QUEUED" && (!requireCaption || job.caption)).length;
   return (
@@ -93,13 +96,24 @@ export function YoutubeRadarTab({ radarId, connectionResult, status, requireCapt
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="font-semibold">Publicação no YouTube</h2>
-          {channel && <p className="text-sm text-zinc-600">Canal <strong>{channel.title}</strong>{channel.needsReconnect ? " · Reconexão necessária" : ""}</p>}
+          {channel && <p className="text-sm text-zinc-600">Canal <strong>{channel.title}</strong>{channel.disconnected ? " · Desconectado" : channel.needsReconnect ? " · Reconexão necessária" : ""}</p>}
         </div>
-        {!archived && (!channel || channel.needsReconnect) &&
-          <a href={`${endpoint}/connect`} className="inline-flex min-h-11 items-center rounded-md bg-brand-primary px-4 text-sm font-semibold text-white hover:bg-brand-primary-dark">{channel ? "Reconectar YouTube" : "Conectar YouTube"}</a>}
+        {!archived && (
+          <div className="flex flex-wrap gap-2">
+            {(!connected || channel.needsReconnect) &&
+              <a href={`${endpoint}/connect`} className="inline-flex min-h-11 items-center rounded-md bg-brand-primary px-4 text-sm font-semibold text-white hover:bg-brand-primary-dark">{channel && (connected || data.jobs.length > 0) ? "Reconectar YouTube" : "Conectar YouTube"}</a>}
+            {connected && (
+              <Button type="button" variant="secondary" disabled={busy} onClick={() => {
+                if (window.confirm(`Desconectar o canal “${channel.title}” deste Radar? Os envios pendentes vão aguardar uma reconexão.`)) {
+                  void change({ action: "disconnect", confirmed: true, channelId: channel.id });
+                }
+              }}>Desconectar YouTube</Button>
+            )}
+          </div>
+        )}
       </div>
       {(message || loadError) && <p role="status" className="rounded-md bg-zinc-100 p-3 text-sm">{loadError || message}</p>}
-      {channel && !archived && (
+      {connected && !archived && (
         <form className="space-y-3 rounded-md border border-zinc-200 p-4" onSubmit={(event) => {
           event.preventDefault();
           if (!busy && authorized && audience) void change({ action: "add", links, authorized, visibility, madeForKids: audience === "kids" });
@@ -129,7 +143,7 @@ export function YoutubeRadarTab({ radarId, connectionResult, status, requireCapt
           <Button type="submit" disabled={busy || !links.trim() || !authorized || !audience}>Adicionar à fila</Button>
         </form>
       )}
-      {channel && !archived && (
+      {connected && !archived && (
         <div className="space-y-1">
           <Button type="button" variant="secondary" disabled={busy || !eligible || channel.needsReconnect || status === "PAUSED"} onClick={() => {
             if (window.confirm(`Enviar ${eligible} vídeo(s) para o canal “${channel.title}” agora, fora da programação?`)) {
@@ -151,8 +165,8 @@ export function YoutubeRadarTab({ radarId, connectionResult, status, requireCapt
             </p>
             {job.error && <p className="text-red-800">{job.error}</p>}
             {job.publishedVideoId && <a href={`https://studio.youtube.com/video/${job.publishedVideoId}/edit`} target="_blank" rel="noreferrer" className="text-teal-800 underline">Ver no YouTube Studio</a>}
-            {!archived && job.status === "FAILED" && <Button type="button" variant="secondary" disabled={busy} onClick={() => void change({ action: "retry", itemId: job.id })}>Reprocessar</Button>}
-            {!archived && job.status === "QUEUED" && (
+            {connected && !archived && job.status === "FAILED" && <Button type="button" variant="secondary" disabled={busy} onClick={() => void change({ action: "retry", itemId: job.id })}>Reprocessar</Button>}
+            {connected && !archived && job.status === "QUEUED" && (
               <details>
                 <summary className="cursor-pointer font-medium">{job.caption ? "Editar legenda" : "Adicionar legenda"}</summary>
                 <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={(event) => {

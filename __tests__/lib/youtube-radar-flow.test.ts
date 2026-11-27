@@ -40,6 +40,12 @@ it("protege o canal, exige revisão e envia o lote como upload privado apenas um
   await saveYoutubeRadarChannel(userId, radarId, { id: "UC-example", title: "Meu canal", refreshToken: "refresh" });
   await expect(saveYoutubeRadarChannel(userId, radarId, { id: "UC-other", title: "Outro", refreshToken: "other" })).rejects.toMatchObject({ code: "WRONG_CHANNEL" });
   await expect(youtubeRadarDashboard(other.userId, radarId)).rejects.toBeDefined();
+  const disconnect = { action: "disconnect", confirmed: true, channelId: "UC-example" };
+  await expect(mutateYoutubeRadar(other.userId, radarId, disconnect)).rejects.toBeDefined();
+  await expect(mutateYoutubeRadar(userId, radarId, { ...disconnect, channelId: "UC-stale" })).rejects.toMatchObject({ code: "CHANNEL_CHANGED" });
+  await mutateYoutubeRadar(userId, radarId, disconnect);
+  expect((await youtubeRadarDashboard(userId, radarId)).channel).toMatchObject({ disconnected: true });
+  await saveYoutubeRadarChannel(userId, radarId, { id: "UC-other", title: "Outro", refreshToken: "other" });
   const add = {
     action: "add", authorized: true, madeForKids: false, visibility: "private",
     links: "https://youtu.be/dQw4w9WgXcQ\nhttps://www.youtube.com/watch?v=dQw4w9WgXcQ",
@@ -65,4 +71,7 @@ it("protege o canal, exige revisão e envia o lote como upload privado apenas um
   tomorrow.setUTCHours(9, 2, 0, 0);
   expect(await runYoutubeRadarTick({ now: () => tomorrow })).toBe(1);
   expect((await youtubeRadarDashboard(userId, radarId)).jobs.map((item) => item.status)).toEqual(["PUBLISHED", "PUBLISHED", "QUEUED"]);
+  await mutateYoutubeRadar(userId, radarId, { ...disconnect, channelId: "UC-other" });
+  expect((await youtubeRadarDashboard(userId, radarId)).jobs.map((item) => item.status)).toEqual(["PUBLISHED", "PUBLISHED", "QUEUED"]);
+  await expect(saveYoutubeRadarChannel(userId, radarId, { id: "UC-example", title: "Meu canal", refreshToken: "refresh" })).rejects.toMatchObject({ code: "WRONG_CHANNEL" });
 }, 60_000);

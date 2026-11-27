@@ -2,7 +2,7 @@ export type YoutubeVisibility = "private" | "unlisted" | "public";
 
 export interface YoutubeRadarDashboard {
   configured: boolean;
-  channel: { id: string; title: string; needsReconnect: boolean } | null;
+  channel: { id: string; title: string; needsReconnect: boolean; disconnected: boolean } | null;
   jobs: Array<{
     id: string;
     sourceVideoId: string;

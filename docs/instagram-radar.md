@@ -86,7 +86,9 @@ Estados dos itens: Pendente, Validando, Importando, Processando, Aguardando auto
 
 Na aba **YouTube** de um Radar, conecte o canal pelo Google e adicione os
 links autorizados. Selecione a visibilidade e o público. Cada canal fica
-vinculado a um Radar. Na reconexão, selecione o mesmo canal.
+vinculado a um Radar. Use **Desconectar YouTube** para interromper os envios.
+Um Radar vazio aceita outro canal depois de desconectado. Se já tem vídeos,
+os itens permanecem vinculados ao canal original e aguardam sua reconexão.
 
 O envio normal segue a programação do Radar, incluindo dias, janela,
 intervalo, limite diário e revisão de legenda. Os horários do YouTube são

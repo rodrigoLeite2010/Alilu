@@ -27,9 +27,15 @@ export async function saveYoutubeRadarChannel(userId: string, radarId: string, c
     const rows = await getDb()`
       insert into youtube_radar_channels (radar_id, user_id, channel_id, channel_title, refresh_token_encrypted)
       values (${radar.id}, ${userId}, ${channel.id}, ${channel.title}, ${encrypted})
-      on conflict (radar_id) do update set channel_title = excluded.channel_title,
+      on conflict (radar_id) do update set channel_id = excluded.channel_id, channel_title = excluded.channel_title,
         refresh_token_encrypted = excluded.refresh_token_encrypted, needs_reconnect = false
-      where youtube_radar_channels.user_id = excluded.user_id and youtube_radar_channels.channel_id = excluded.channel_id
+      where youtube_radar_channels.user_id = excluded.user_id and (
+        youtube_radar_channels.channel_id = excluded.channel_id or (
+          youtube_radar_channels.refresh_token_encrypted = '' and not exists (
+            select 1 from youtube_radar_jobs j where j.radar_id = excluded.radar_id
+          )
+        )
+      )
       returning radar_id
     `;
     if (rows.length) return;
@@ -45,14 +51,15 @@ export async function youtubeRadarDashboard(userId: string, radarId: string): Pr
   if (!youtubeOAuthConfig()) return { configured: false, channel: null, jobs: [] };
   const db = getDb();
   const [channels, jobs] = await Promise.all([
-    db`select channel_id, channel_title, needs_reconnect from youtube_radar_channels where radar_id = ${radarId} and user_id = ${userId}`,
+    db`select channel_id, channel_title, needs_reconnect, (refresh_token_encrypted = '') as disconnected
+       from youtube_radar_channels where radar_id = ${radarId} and user_id = ${userId}`,
     db`select j.* from youtube_radar_jobs j join youtube_radar_channels c using (radar_id)
        where j.radar_id = ${radarId} and c.user_id = ${userId} order by j.created_at, j.id`,
   ]);
   const channel = channels[0];
   return {
     configured: true,
-    channel: channel ? { id: channel.channel_id, title: channel.channel_title, needsReconnect: channel.needs_reconnect } : null,
+    channel: channel ? { id: channel.channel_id, title: channel.channel_title, needsReconnect: channel.needs_reconnect, disconnected: channel.disconnected } : null,
     jobs: jobs.map((row) => ({
       id: row.id, sourceVideoId: row.source_video_id, title: row.title, caption: row.caption, status: row.status,
       visibility: row.visibility, publishedVisibility: row.published_visibility, publishNow: row.publish_now,
@@ -66,9 +73,25 @@ export async function mutateYoutubeRadar(userId: string, radarId: string, body: 
   if (radar.status === "ARCHIVED") throw new YoutubeImportError("Este Radar foi cancelado.", "ARCHIVED", 409);
   if (!youtubeOAuthConfig()) throw new YoutubeImportError("A conexão com o YouTube ainda precisa ser configurada.", "NOT_CONFIGURED", 503);
   const db = getDb();
-  const [channel] = await db`select needs_reconnect from youtube_radar_channels where radar_id = ${radarId} and user_id = ${userId}`;
+  const [channel] = await db`
+    select needs_reconnect, (refresh_token_encrypted = '') as disconnected, channel_id
+    from youtube_radar_channels where radar_id = ${radarId} and user_id = ${userId}
+  `;
   if (!channel) throw new YoutubeImportError("Conecte o canal do YouTube primeiro.", "CHANNEL_REQUIRED", 409);
   const requireCaption = radar.radar?.missingCaptionPolicy === "REVIEW";
+
+  if (body.action === "disconnect" && body.confirmed === true) {
+    if (body.channelId !== channel.channel_id) throw new YoutubeImportError("O canal mudou. Recarregue o Radar e tente novamente.", "CHANNEL_CHANGED", 409);
+    const rows = await db`
+      update youtube_radar_channels c set refresh_token_encrypted = '', needs_reconnect = true
+      where c.radar_id = ${radarId} and c.user_id = ${userId} and c.channel_id = ${channel.channel_id}
+        and not exists (select 1 from youtube_radar_jobs j where j.radar_id = c.radar_id and j.status = 'RUNNING' and j.lock_until > now())
+      returning c.radar_id
+    `;
+    if (!rows.length) throw new YoutubeImportError("Aguarde o envio em andamento ou recarregue o Radar e tente novamente.", "CHANNEL_BUSY", 409);
+    return { added: 0, queued: 0 };
+  }
+  if (channel.disconnected) throw new YoutubeImportError("Conecte o canal do YouTube novamente.", "CHANNEL_REQUIRED", 409);
 
   if (body.action === "publish_all" && body.confirmed === true) {
     if (radar.status === "PAUSED") throw new YoutubeImportError("Retome o Radar antes de publicar.", "PAUSED", 409);
@@ -104,9 +127,14 @@ export async function mutateYoutubeRadar(userId: string, radarId: string, body: 
     videoIds.add(parsed.videoId);
   }
   const rows = await db`
+    with connected as (
+      select radar_id from youtube_radar_channels
+      where radar_id = ${radarId} and user_id = ${userId} and channel_id = ${channel.channel_id} and refresh_token_encrypted <> ''
+      for update
+    )
     insert into youtube_radar_jobs (radar_id, source_video_id, visibility, made_for_kids, created_at)
-    select ${radarId}, input.id, ${body.visibility}, ${body.madeForKids}, statement_timestamp() + input.position * interval '1 microsecond'
-    from unnest(${[...videoIds]}::text[]) with ordinality input(id, position)
+    select connected.radar_id, input.id, ${body.visibility}, ${body.madeForKids}, statement_timestamp() + input.position * interval '1 microsecond'
+    from connected cross join unnest(${[...videoIds]}::text[]) with ordinality input(id, position)
     on conflict (radar_id, source_video_id) do nothing returning id
   `;
   return { added: rows.length, queued: 0 };
@@ -135,7 +163,7 @@ async function claimJob(queue: VideoQueueRecord, slot: Date | null, now: Date) {
       with candidate as (
         select j.id from youtube_radar_jobs j join youtube_radar_channels c using (radar_id)
         join video_queues q on q.id = j.radar_id
-        where j.radar_id = ${queue.id} and not c.needs_reconnect and q.status not in ('ARCHIVED', 'PAUSED')
+        where j.radar_id = ${queue.id} and not c.needs_reconnect and c.refresh_token_encrypted <> '' and q.status not in ('ARCHIVED', 'PAUSED')
           and (j.publish_now or (q.status = 'ACTIVE' and (${Boolean(slot)} or j.status = 'RUNNING' or j.upload_url_encrypted is not null)))
           and (j.status = 'RUNNING' and j.lock_until <= ${now.toISOString()} or (
             j.status = 'QUEUED' and j.next_attempt_at <= ${now.toISOString()}
@@ -147,7 +175,7 @@ async function claimJob(queue: VideoQueueRecord, slot: Date | null, now: Date) {
             ))
           ))
         order by (j.status = 'RUNNING') desc, j.publish_now desc, j.created_at, j.id
-        limit 1 for update of j skip locked
+        limit 1 for update of j, c skip locked
       )
       update youtube_radar_jobs j set status = 'RUNNING', lock_token = ${token}, lock_until = now() + interval '5 minutes',
         started_at = now(), attempts = j.attempts + 1,
@@ -205,6 +233,11 @@ async function processYoutubeRadarJob(radarId: string, now: Date, manualOnly = f
   const signal = AbortSignal.timeout(timeBudgetMs);
   let hasSession = Boolean(job.upload_url_encrypted);
   try {
+    const [connected] = await db`
+      select 1 from youtube_radar_channels where radar_id = ${queue.id} and channel_id = ${job.channel_id}
+        and refresh_token_encrypted = ${job.refresh_token_encrypted} and not needs_reconnect
+    `;
+    if (!connected) throw new YoutubeImportError("A conexão do canal mudou. O vídeo aguarda uma nova tentativa.", "CHANNEL_CHANGED", 503);
     const accessToken = await refreshYoutubeAccess(decryptSecret(job.refresh_token_encrypted));
     const session = job.upload_url_encrypted ? decryptSecret(job.upload_url_encrypted) : null;
     let outcome = session ? await transferYoutubeVideo({ url: session, token: accessToken, size: job.upload_size, signal }) : { offset: 0 };
@@ -270,7 +303,7 @@ export async function runYoutubeRadarTick(options: { radarId?: string; budgetMs?
   const deadline = Date.now() + (options.budgetMs ?? 265_000);
   const rows = await getDb()`
     select c.radar_id from youtube_radar_channels c join video_queues q on q.id = c.radar_id
-    where not c.needs_reconnect and q.status not in ('ARCHIVED', 'PAUSED') and (${options.radarId ?? null}::uuid is null or c.radar_id = ${options.radarId ?? null}::uuid)
+    where not c.needs_reconnect and c.refresh_token_encrypted <> '' and q.status not in ('ARCHIVED', 'PAUSED') and (${options.radarId ?? null}::uuid is null or c.radar_id = ${options.radarId ?? null}::uuid)
       and exists (
         select 1 from youtube_radar_jobs j where j.radar_id = c.radar_id and j.status in ('QUEUED', 'RUNNING')
           and (j.publish_now or q.status = 'ACTIVE')

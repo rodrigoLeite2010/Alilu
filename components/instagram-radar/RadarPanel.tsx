@@ -52,13 +52,13 @@ async function fetchRadarDashboard(radarId: string): Promise<{ data: RadarDashbo
 
 type Tab = "videos" | "programacao" | "adicionar" | "configuracoes" | "historico" | "youtube";
 
-export function RadarPanel({ radarId, userId, justCreated = false, isAdmin = false, youtubeResult }: { radarId: string; userId: string; justCreated?: boolean; isAdmin?: boolean; youtubeResult?: string }) {
+export function RadarPanel({ radarId, userId, justCreated = false, isAdmin = false, youtubeResult, openYoutube = false }: { radarId: string; userId: string; justCreated?: boolean; isAdmin?: boolean; youtubeResult?: string; openYoutube?: boolean }) {
   const router = useRouter();
   const [data, setData] = useState<RadarDashboardDto | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(justCreated ? "Radar criado como rascunho. Confira a programação e clique em “Ativar radar” para começar a publicar." : null);
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState<Tab>(youtubeResult ? "youtube" : justCreated ? "programacao" : "videos");
+  const [tab, setTab] = useState<Tab>(youtubeResult || openYoutube ? "youtube" : justCreated ? "programacao" : "videos");
 
   const apply = useCallback((result: { data: RadarDashboardDto | null; error: string | null }) => {
     if (result.data) {
