@@ -63,6 +63,7 @@ const nextConfig: NextConfig = {
     // Fila de vídeos (Games / GTA 6): validação com ffprobe e miniatura com
     // ffmpeg no worker de importação (cron) e no "Processar agora".
     "**/api/cron/video-queue": [
+      "./build/youtube-download/yt-dlp",
       "./node_modules/ffmpeg-static/ffmpeg",
       "./node_modules/ffprobe-static/bin/linux/x64/ffprobe",
     ],
@@ -105,6 +106,10 @@ const nextConfig: NextConfig = {
     // Importar do YouTube: validação (ffprobe) do arquivo ORIGINAL enviado pelo usuário.
     "**/api/videos/youtube-import": ["./node_modules/ffprobe-static/bin/linux/x64/ffprobe"],
     "**/api/videos/youtube-import/download": [
+      "./build/youtube-download/yt-dlp",
+      "./node_modules/ffmpeg-static/ffmpeg",
+    ],
+    "**/api/instagram-radars/**/youtube": [
       "./build/youtube-download/yt-dlp",
       "./node_modules/ffmpeg-static/ffmpeg",
     ],

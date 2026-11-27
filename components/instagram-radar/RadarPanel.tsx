@@ -12,6 +12,7 @@ import { RadarItemRow } from "./RadarItemRow";
 import { RadarLinksInput, useParsedLinks, type RadarLinksMode } from "./RadarLinksInput";
 import { RadarPreviewCard } from "./RadarPreviewCard";
 import { RadarScheduleFields, useRadarScheduleCheck } from "./RadarScheduleFields";
+import { YoutubeRadarTab } from "./YoutubeRadarTab";
 
 const EVENT_LABEL: Record<string, string> = {
   created: "Radar criado",
@@ -49,15 +50,15 @@ async function fetchRadarDashboard(radarId: string): Promise<{ data: RadarDashbo
   }
 }
 
-type Tab = "videos" | "programacao" | "adicionar" | "configuracoes" | "historico";
+type Tab = "videos" | "programacao" | "adicionar" | "configuracoes" | "historico" | "youtube";
 
-export function RadarPanel({ radarId, userId, justCreated = false, isAdmin = false }: { radarId: string; userId: string; justCreated?: boolean; isAdmin?: boolean }) {
+export function RadarPanel({ radarId, userId, justCreated = false, isAdmin = false, youtubeResult }: { radarId: string; userId: string; justCreated?: boolean; isAdmin?: boolean; youtubeResult?: string }) {
   const router = useRouter();
   const [data, setData] = useState<RadarDashboardDto | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(justCreated ? "Radar criado como rascunho. Confira a programação e clique em “Ativar radar” para começar a publicar." : null);
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState<Tab>(justCreated ? "programacao" : "videos");
+  const [tab, setTab] = useState<Tab>(youtubeResult ? "youtube" : justCreated ? "programacao" : "videos");
 
   const apply = useCallback((result: { data: RadarDashboardDto | null; error: string | null }) => {
     if (result.data) {
@@ -207,6 +208,7 @@ export function RadarPanel({ radarId, userId, justCreated = false, isAdmin = fal
             ["adicionar", "Adicionar links"],
             ["configuracoes", "Frequência e legendas"],
             ["historico", "Histórico"],
+            ["youtube", "YouTube"],
           ] as Array<[Tab, string]>
         ).map(([id, label]) => (
           <button key={id} type="button" onClick={() => setTab(id)} className={`rounded-md px-3 py-1.5 text-sm font-medium ${tab === id ? "bg-zinc-900 text-white" : "text-zinc-700 hover:bg-zinc-100"}`}>
@@ -246,6 +248,8 @@ export function RadarPanel({ radarId, userId, justCreated = false, isAdmin = fal
       {tab === "programacao" ? <RadarPreviewCard preview={preview} title={radar.status === "DRAFT" ? "Prévia antes de ativar" : "Programação"} /> : null}
 
       {tab === "adicionar" ? <AddLinksSection radarId={radarId} isAdmin={isAdmin} onAdded={load} setMessage={setMessage} /> : null}
+
+      {tab === "youtube" ? <YoutubeRadarTab radarId={radarId} connectionResult={youtubeResult} status={radar.status} requireCaption={radar.missingCaptionPolicy === "REVIEW"} /> : null}
 
       {tab === "configuracoes" ? <SettingsSection data={data} busy={busy} onSave={(body) => patch({ action: "update", ...body }, "Não foi possível salvar.", "Configurações salvas. As publicações futuras foram replanejadas.")} /> : null}
 

@@ -81,3 +81,35 @@ Estados dos itens: Pendente, Validando, Importando, Processando, Aguardando auto
 2. Deploy.
 3. Nenhum disparador novo: os já existentes `POST /api/cron/video-queue` (5 min) e `POST /api/cron/instagram-publish` (1 min) atendem o radar.
 4. Teste real só com vídeo próprio: criar radar com 1 link, conferir a prévia, ativar e acompanhar no painel.
+
+## YouTube
+
+Na aba **YouTube** de um Radar, conecte o canal pelo Google e adicione os
+links autorizados. Selecione a visibilidade e o público. Cada canal fica
+vinculado a um Radar. Na reconexão, selecione o mesmo canal.
+
+O envio normal segue a programação do Radar, incluindo dias, janela,
+intervalo, limite diário e revisão de legenda. Os horários do YouTube são
+avaliados pelo cron existente da fila. **Publicar todos agora** coloca os
+vídeos elegíveis na fila imediata e inicia o envio assim que possível. O
+Radar registra o vídeo e a visibilidade confirmados pelo YouTube Studio.
+Se houver falha no meio do upload, a tentativa seguinte consulta a mesma
+sessão antes de reenviar bytes.
+
+Para habilitar na Vercel:
+
+1. No Google Cloud, habilite a **YouTube Data API v3** e crie um cliente
+   OAuth do tipo **Aplicativo da Web**. Na tela de consentimento, habilite
+   o acesso da conta que administra o canal e autorize os escopos
+   `youtube.readonly` e `youtube.upload`.
+2. Cadastre a URI autorizada
+   `https://alilu.com.br/api/youtube/radar/callback`. Na Vercel, defina
+   `YOUTUBE_OAUTH_CLIENT_ID`, `YOUTUBE_OAUTH_CLIENT_SECRET` e
+   `YOUTUBE_OAUTH_REDIRECT_URI`. Os segredos do canal usam a chave
+   `INSTAGRAM_TOKEN_ENCRYPTION_KEY` já configurada no Radar.
+3. Aplique a migração `0060_youtube_radar.sql` com `npm run db:migrate` e
+   publique a atualização. Mantenha o cron da fila de vídeos e o servidor
+   de download ativos. Se o servidor estiver no notebook, os envios
+   dependem de o notebook e o túnel estarem online.
+4. Faça um primeiro teste com visibilidade **Privado** e confirme o
+   resultado no YouTube Studio antes de ativar envios públicos.
