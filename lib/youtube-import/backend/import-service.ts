@@ -6,6 +6,7 @@ import { InvalidMediaError, probeVideoBuffer, type ProbedMedia } from "@/lib/ins
 import { parseYoutubeUrl } from "../url";
 import { YOUTUBE_IMPORT_MESSAGES, YOUTUBE_UPLOAD_CONTENT_TYPES, isDurationMismatch } from "../types";
 import { fetchYoutubeMetadata, YoutubeApiError, type YoutubeApiOptions, type YoutubeVideoMetadata } from "./youtube-api";
+import { YoutubeImportError } from "./errors";
 import {
   completeYoutubeImport,
   countYoutubeAnalysesSince,
@@ -34,17 +35,7 @@ import {
  * apresentado como "importado".
  */
 
-export class YoutubeImportError extends Error {
-  constructor(
-    message: string,
-    readonly code: string,
-    readonly httpStatus: number,
-    readonly details: Record<string, unknown> = {},
-  ) {
-    super(message);
-    this.name = "YoutubeImportError";
-  }
-}
+export { YoutubeImportError } from "./errors";
 
 export const youtubeUploadPrefix = (userId: string) => `videos/imports/${userId}/youtube/`;
 export const youtubeUploadPrefixForImport = (userId: string, importId: string) => `${youtubeUploadPrefix(userId)}${importId}/`;

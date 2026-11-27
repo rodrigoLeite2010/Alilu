@@ -10,6 +10,7 @@ type DownloadItem = {
   videoId?: string;
   status: "queued" | "loading" | "ready" | "error";
   message?: string;
+  code?: string;
   fileUrl?: string;
 };
 
@@ -45,7 +46,7 @@ export function YoutubeDownloader() {
       for (const index of indices) {
         if (controller.signal.aborted) break;
         const item = entries[index];
-        update(index, { ...item, status: "loading", message: undefined });
+        update(index, { ...item, status: "loading", message: undefined, code: undefined });
         try {
           const response = await fetch("/api/videos/youtube-import/download", {
             method: "POST",
@@ -55,7 +56,13 @@ export function YoutubeDownloader() {
           });
           if (!response.ok) {
             const data = await response.json().catch(() => null);
-            throw new Error(data?.error || "Não foi possível preparar o vídeo. Tente novamente.");
+            update(index, {
+              ...item,
+              status: "error",
+              message: typeof data?.error === "string" ? data.error : "Não foi possível preparar o vídeo. Tente novamente.",
+              code: typeof data?.code === "string" ? data.code : undefined,
+            });
+            continue;
           }
           if (response.headers.get("Content-Type")?.split(";")[0] !== "video/mp4") {
             throw new Error("O servidor não devolveu um arquivo MP4.");
@@ -64,10 +71,10 @@ export function YoutubeDownloader() {
           if (controller.signal.aborted) break;
           const fileUrl = URL.createObjectURL(file);
           fileUrls.current.add(fileUrl);
-          update(index, { ...item, status: "ready", fileUrl });
+          update(index, { ...item, status: "ready", fileUrl, code: undefined, message: undefined });
         } catch (failure) {
           if (controller.signal.aborted) break;
-          update(index, { ...item, status: "error", message: failure instanceof Error ? failure.message : "Falha no download." });
+          update(index, { ...item, status: "error", code: undefined, message: failure instanceof Error ? failure.message : "Falha no download." });
         }
       }
     } finally {
@@ -141,6 +148,12 @@ export function YoutubeDownloader() {
                 <p className={item.status === "error" ? "text-sm text-red-800" : "text-sm text-zinc-600"} role="status">
                   {item.message ?? { queued: "Na fila", loading: "Preparando…", ready: "Pronto para baixar", error: "Falha no download" }[item.status]}
                 </p>
+                {item.code === "DOWNLOAD_SERVER_RESTRICTED" && (
+                  <p className="mt-1 text-sm text-zinc-600">
+                    Para vídeos do seu canal, use a opção de download do{" "}
+                    <a href="https://studio.youtube.com/" target="_blank" rel="noreferrer" className="font-medium text-teal-800 underline">YouTube Studio</a>.
+                  </p>
+                )}
               </div>
               {item.fileUrl && (
                 <a href={item.fileUrl} download={`youtube-${item.videoId}.mp4`} className="inline-flex min-h-11 items-center rounded-md border border-teal-200 px-3 text-sm font-semibold text-teal-800 hover:bg-teal-50">

@@ -10,6 +10,7 @@
     "prebuild": "node scripts/install-youtube-downloader.mjs",
     "build": "next build",
     "start": "next start",
+    "youtube:download-worker": "tsx scripts/youtube-download-worker.ts",
     "lint": "eslint",
     "test": "vitest run",
     "test:watch": "vitest",

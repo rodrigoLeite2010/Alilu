@@ -135,8 +135,21 @@ Ver [`.env.example`](.env.example):
 | --- | --- |
 | `NEXT_PUBLIC_SITE_URL` | URL pública do site, usada em metadata (canonical, Open Graph) e no sitemap. Em produção: `https://alilu.com.br`. |
 
-Nenhuma outra variável/credencial é necessária nesta fase (sem backend, sem
-banco de dados, sem AdSense ou Analytics reais).
+### Servidor dedicado para downloads do YouTube
+
+Quando o YouTube restringe as requisições da hospedagem do Alilu, a aplicação
+pode enviar os downloads a um servidor Node.js dedicado. O servidor precisa
+conseguir baixar do YouTube na própria rede e ter o `yt-dlp` oficial e
+atualizado no PATH ou em `YOUTUBE_DOWNLOAD_BIN`.
+
+1. No servidor dedicado, instale as dependências do projeto e execute
+   `npm run youtube:download-worker`. Defina `YOUTUBE_DOWNLOAD_WORKER_TOKEN`
+   com um segredo aleatório de pelo menos 32 caracteres. Por padrão, o serviço
+   escuta em `127.0.0.1:8080`. `HOST` e `PORT` permitem mudar esse endereço.
+2. Exponha `/download` por HTTPS, com um proxy que mantenha o streaming e
+   aguarde até 160 segundos pela resposta. Use o mesmo segredo e o endereço
+   HTTPS completo em `YOUTUBE_DOWNLOAD_WORKER_TOKEN` e
+   `YOUTUBE_DOWNLOAD_WORKER_URL` no projeto Alilu. Faça um novo deploy.
 
 ## Como adicionar uma nova ferramenta
 

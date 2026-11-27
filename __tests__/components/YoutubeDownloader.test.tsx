@@ -6,7 +6,10 @@ afterEach(() => vi.unstubAllGlobals());
 
 it("ignora links duplicados e mantém o MP4 disponível se o outro vídeo falhar", async () => {
   const fetchMock = vi.fn()
-    .mockResolvedValueOnce(Response.json({ error: "Vídeo indisponível" }, { status: 422 }))
+    .mockResolvedValueOnce(Response.json({
+      error: "O YouTube bloqueou a conexão do servidor de download.",
+      code: "DOWNLOAD_SERVER_RESTRICTED",
+    }, { status: 503 }))
     .mockResolvedValueOnce(new Response("mp4", { headers: { "Content-Type": "video/mp4" } }));
   vi.stubGlobal("fetch", fetchMock);
   const revokeObjectURL = vi.fn();
@@ -24,7 +27,8 @@ it("ignora links duplicados e mantém o MP4 disponível se o outro vídeo falhar
   fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.click(submit);
 
-  expect(await screen.findByText("Vídeo indisponível")).toBeInTheDocument();
+  expect(await screen.findByText("O YouTube bloqueou a conexão do servidor de download.")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "YouTube Studio" })).toHaveAttribute("href", "https://studio.youtube.com/");
   const link = await screen.findByRole("link", { name: "Baixar MP4" });
   expect(link).toHaveAttribute("download", "youtube-jNQXAC9IVRw.mp4");
   expect(link).toHaveAttribute("href", "blob:download");

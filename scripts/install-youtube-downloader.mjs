@@ -9,7 +9,8 @@ const releases = {
   arm64: ["yt-dlp_linux_aarch64", "fb847a2e4a9ddc8cf5fcfb4bb7f42ba8969ecf72068def0278074f9d300bd13c"],
 };
 
-if (process.env.VERCEL && process.env.YOUTUBE_DOWNLOAD_INSTALL !== "false" && !process.env.YOUTUBE_DOWNLOAD_BIN) {
+const remoteWorker = process.env.YOUTUBE_DOWNLOAD_WORKER_URL && process.env.YOUTUBE_DOWNLOAD_WORKER_TOKEN;
+if (process.env.VERCEL && !remoteWorker && process.env.YOUTUBE_DOWNLOAD_INSTALL !== "false" && !process.env.YOUTUBE_DOWNLOAD_BIN) {
   const release = releases[process.arch];
   if (process.platform !== "linux" || !release) throw new Error("Plataforma sem um binário de yt-dlp configurado.");
 
