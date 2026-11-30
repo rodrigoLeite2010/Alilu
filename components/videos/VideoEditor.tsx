@@ -65,6 +65,7 @@ export function VideoEditor() {
   const previewEnd = useRef<number | null>(null);
   const exportJob = useRef<AbortController | null>(null);
   const logoGesture = useRef<LogoGesture | null>(null);
+  const lastCorner = useRef<WatermarkPosition>("bottom-right");
 
   useEffect(() => () => exportJob.current?.abort(), []);
 
@@ -108,6 +109,15 @@ export function VideoEditor() {
       setPlacement({ x: rect.x, y: rect.y, scale: Math.max(rect.width, rect.height) });
     } else {
       setPlacement(next);
+    }
+  }
+
+  function choosePosition(value: WatermarkPosition | "free") {
+    if (value === "free") {
+      if (displayedPlacement) changePlacement(displayedPlacement);
+    } else {
+      lastCorner.current = value;
+      changePlacement(value);
     }
   }
 
@@ -350,19 +360,32 @@ export function VideoEditor() {
               {logoError && <p role="alert" className="mt-2 text-sm text-red-700">{logoError}</p>}
             </div>
             {logoUrl && (
-              <div className="flex flex-wrap items-end gap-2">
-                <label className="min-w-36 flex-1 space-y-1 text-sm text-zinc-700">
+              <div className="space-y-2">
+                <label className="block space-y-1 text-sm text-zinc-700">
                   <span>Posição do logo</span>
-                  <select className={controlClass} disabled={!overlay} value={freePlacement ? "free" : placement} onChange={(event) => {
-                    const value = event.target.value;
-                    if (value === "free" && displayedPlacement) changePlacement(displayedPlacement);
-                    else if (value !== "free") changePlacement(value as WatermarkPosition);
-                  }}>
+                  <select
+                    className={controlClass}
+                    disabled={!overlay}
+                    value={freePlacement ? "free" : placement}
+                    onChange={(event) => choosePosition(event.target.value as WatermarkPosition | "free")}
+                  >
                     {Object.entries(watermarkPositions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                     <option value="free">Posição livre</option>
                   </select>
                 </label>
-                <Button type="button" variant="ghost" onClick={() => selectLogo()}>Remover logo</Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant={freePlacement ? "primary" : "secondary"}
+                    aria-pressed={freePlacement}
+                    disabled={!overlay}
+                    className={disabledClass}
+                    onClick={() => choosePosition(freePlacement ? lastCorner.current : "free")}
+                  >
+                    Posição livre
+                  </Button>
+                  <Button type="button" variant="ghost" onClick={() => selectLogo()}>Remover logo</Button>
+                </div>
               </div>
             )}
             {freePlacement && displayedPlacement && (
