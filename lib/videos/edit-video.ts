@@ -9,15 +9,36 @@ export const watermarkPositions = {
 
 export type WatermarkPosition = keyof typeof watermarkPositions;
 
+export interface FreeWatermark {
+  x: number;
+  y: number;
+  scale: number;
+}
+
+export type WatermarkPlacement = WatermarkPosition | FreeWatermark;
+export const MIN_WATERMARK_SCALE = 0.05;
+
 export class VideoEditError extends Error {}
 
-export function watermarkRect(width: number, height: number, logoRatio: number, position: WatermarkPosition) {
+export function watermarkRect(width: number, height: number, logoRatio: number, placement: WatermarkPlacement) {
+  const heightPerWidth = width / (height * logoRatio);
+  if (typeof placement !== "string") {
+    const logoWidth = Math.min(1, 1 / heightPerWidth) * Math.min(1, Math.max(MIN_WATERMARK_SCALE, placement.scale));
+    const logoHeight = Math.min(1, logoWidth * heightPerWidth);
+    return {
+      x: Math.max(0, Math.min(1 - logoWidth, placement.x)),
+      y: Math.max(0, Math.min(1 - logoHeight, placement.y)),
+      width: logoWidth,
+      height: logoHeight,
+    };
+  }
+
   const margin = Math.min(width, height) * 0.04;
-  const logoWidth = Math.min(width * 0.18, height * 0.24 * logoRatio);
-  const logoHeight = logoWidth / logoRatio;
+  const logoWidth = Math.min(0.18, 0.24 / heightPerWidth);
+  const logoHeight = logoWidth * heightPerWidth;
   return {
-    x: position.endsWith("right") ? width - logoWidth - margin : margin,
-    y: position.startsWith("bottom") ? height - logoHeight - margin : margin,
+    x: placement.endsWith("right") ? 1 - logoWidth - margin / width : margin / width,
+    y: placement.startsWith("bottom") ? 1 - logoHeight - margin / height : margin / height,
     width: logoWidth,
     height: logoHeight,
   };
@@ -28,12 +49,12 @@ interface EditVideoOptions {
   start: number;
   end: number;
   logo: HTMLImageElement | null;
-  position: WatermarkPosition;
+  placement: WatermarkPlacement;
   signal: AbortSignal;
   onProgress: (progress: number) => void;
 }
 
-export async function editVideo({ file, start, end, logo, position, signal, onProgress }: EditVideoOptions) {
+export async function editVideo({ file, start, end, logo, placement, signal, onProgress }: EditVideoOptions) {
   if (typeof VideoEncoder === "undefined" || typeof VideoDecoder === "undefined") {
     throw new VideoEditError("Este navegador não oferece suporte à exportação. Tente no Chrome ou Edge atualizado.");
   }
@@ -58,8 +79,8 @@ export async function editVideo({ file, start, end, logo, position, signal, onPr
       context.canvas.height = height;
     }
     sample.draw(context, 0, 0);
-    const rect = watermarkRect(width, height, logo.naturalWidth / logo.naturalHeight, position);
-    context.drawImage(logo, rect.x, rect.y, rect.width, rect.height);
+    const rect = watermarkRect(width, height, logo.naturalWidth / logo.naturalHeight, placement);
+    context.drawImage(logo, rect.x * width, rect.y * height, rect.width * width, rect.height * height);
     return context.canvas;
   } : undefined;
 

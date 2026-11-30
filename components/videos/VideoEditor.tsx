@@ -1,14 +1,42 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
-import { editVideo, VideoEditError, watermarkPositions, watermarkRect, type WatermarkPosition } from "@/lib/videos/edit-video";
+import {
+  editVideo,
+  MIN_WATERMARK_SCALE,
+  VideoEditError,
+  watermarkPositions,
+  watermarkRect,
+  type FreeWatermark,
+  type WatermarkPlacement,
+  type WatermarkPosition,
+} from "@/lib/videos/edit-video";
 
 const fileInputClass = "block w-full min-w-0 rounded-md border border-zinc-300 bg-white text-sm text-zinc-700 file:mr-3 file:min-h-11 file:cursor-pointer file:border-0 file:bg-teal-50 file:px-3 file:font-semibold file:text-teal-900 disabled:opacity-60";
 const controlClass = "w-full min-w-0 rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 min-h-11 disabled:opacity-60";
 const disabledClass = "disabled:cursor-not-allowed disabled:opacity-50";
 const secondsFormat = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 3 });
+
+interface LogoGesture {
+  pointerId: number;
+  action: "move" | "resize";
+  clientX: number;
+  clientY: number;
+  frameWidth: number;
+  frameHeight: number;
+  logoWidth: number;
+  logoHeight: number;
+  placement: FreeWatermark;
+}
+
+const arrowSteps = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+} as const;
 
 function useObjectUrl() {
   const [url, setUrl] = useState<string>();
@@ -24,7 +52,7 @@ export function VideoEditor() {
   const [resultName, setResultName] = useState("");
   const [meta, setMeta] = useState<{ width: number; height: number; duration: number }>();
   const [logoRatio, setLogoRatio] = useState<number>();
-  const [position, setPosition] = useState<WatermarkPosition>("bottom-right");
+  const [placement, setPlacement] = useState<WatermarkPlacement>("bottom-right");
   const [start, setStart] = useState("0");
   const [end, setEnd] = useState("");
   const [progress, setProgress] = useState<number>();
@@ -36,6 +64,7 @@ export function VideoEditor() {
   const logoInput = useRef<HTMLInputElement>(null);
   const previewEnd = useRef<number | null>(null);
   const exportJob = useRef<AbortController | null>(null);
+  const logoGesture = useRef<LogoGesture | null>(null);
 
   useEffect(() => () => exportJob.current?.abort(), []);
 
@@ -43,7 +72,9 @@ export function VideoEditor() {
   const endSeconds = Number(end);
   const validRange = Boolean(meta && start !== "" && end !== "" && startSeconds >= 0 && startSeconds < endSeconds && endSeconds <= meta.duration);
   const exporting = progress !== undefined;
-  const overlay = meta && logoRatio ? watermarkRect(meta.width, meta.height, logoRatio, position) : null;
+  const overlay = meta && logoRatio ? watermarkRect(meta.width, meta.height, logoRatio, placement) : null;
+  const freePlacement = typeof placement !== "string";
+  const displayedPlacement = overlay ? { x: overlay.x, y: overlay.y, scale: Math.max(overlay.width, overlay.height) } : null;
 
   function clearResult() {
     setResultUrl(undefined);
@@ -63,10 +94,75 @@ export function VideoEditor() {
 
   function selectLogo(nextFile?: File) {
     clearResult();
+    logoGesture.current = null;
     setLogoUrl(nextFile ? URL.createObjectURL(nextFile) : undefined);
     setLogoRatio(undefined);
     setLogoError("");
     if (!nextFile && logoInput.current) logoInput.current.value = "";
+  }
+
+  function changePlacement(next: WatermarkPlacement) {
+    clearResult();
+    if (typeof next !== "string" && meta && logoRatio) {
+      const rect = watermarkRect(meta.width, meta.height, logoRatio, next);
+      setPlacement({ x: rect.x, y: rect.y, scale: Math.max(rect.width, rect.height) });
+    } else {
+      setPlacement(next);
+    }
+  }
+
+  function startLogoGesture(event: PointerEvent<HTMLButtonElement>, action: LogoGesture["action"]) {
+    if (event.button !== 0 || logoGesture.current || !displayedPlacement || !overlay || !video.current) return;
+    const frame = video.current.getBoundingClientRect();
+    if (!frame.width || !frame.height) return;
+
+    video.current.pause();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    logoGesture.current = {
+      pointerId: event.pointerId,
+      action,
+      clientX: event.clientX,
+      clientY: event.clientY,
+      frameWidth: frame.width,
+      frameHeight: frame.height,
+      logoWidth: overlay.width * frame.width,
+      logoHeight: overlay.height * frame.height,
+      placement: displayedPlacement,
+    };
+  }
+
+  function moveLogoPointer(event: PointerEvent<HTMLButtonElement>) {
+    const gesture = logoGesture.current;
+    if (gesture?.pointerId !== event.pointerId || exportJob.current) return;
+    const dx = event.clientX - gesture.clientX;
+    const dy = event.clientY - gesture.clientY;
+
+    if (gesture.action === "move") {
+      changePlacement({
+        ...gesture.placement,
+        x: gesture.placement.x + dx / gesture.frameWidth,
+        y: gesture.placement.y + dy / gesture.frameHeight,
+      });
+    } else {
+      const { logoWidth, logoHeight } = gesture;
+      const growth = (dx * logoWidth + dy * logoHeight) / (logoWidth ** 2 + logoHeight ** 2);
+      changePlacement({ ...gesture.placement, scale: gesture.placement.scale * (1 + growth) });
+    }
+  }
+
+  function endLogoGesture(event: PointerEvent<HTMLButtonElement>) {
+    if (logoGesture.current?.pointerId === event.pointerId) logoGesture.current = null;
+  }
+
+  function moveLogoWithKeys(event: KeyboardEvent<HTMLButtonElement>, action: LogoGesture["action"]) {
+    const direction = arrowSteps[event.key as keyof typeof arrowSteps];
+    if (!direction || !displayedPlacement) return;
+    event.preventDefault();
+    const [dx, dy] = direction;
+    const step = event.shiftKey ? 0.05 : 0.01;
+    changePlacement(action === "move"
+      ? { ...displayedPlacement, x: displayedPlacement.x + dx * step, y: displayedPlacement.y + dy * step }
+      : { ...displayedPlacement, scale: displayedPlacement.scale + (dx - dy) * step });
   }
 
   function loadVideo(element: HTMLVideoElement) {
@@ -96,7 +192,7 @@ export function VideoEditor() {
 
     try {
       const result = await editVideo({
-        file, start: startSeconds, end: endSeconds, logo: logo.current, position, signal: job.signal,
+        file, start: startSeconds, end: endSeconds, logo: logo.current, placement, signal: job.signal,
         onProgress: (fraction) => setProgress(Math.round(fraction * 100)),
       });
       job.signal.throwIfAborted();
@@ -161,21 +257,55 @@ export function VideoEditor() {
                   }}
                 />
                 {logoUrl && !logoError && (
-                  // eslint-disable-next-line @next/next/no-img-element -- Prévia do arquivo local e fonte de pixels para a exportação.
-                  <img
-                    key={logoUrl}
-                    ref={logo}
-                    src={logoUrl}
-                    alt=""
-                    className="pointer-events-none absolute"
-                    style={overlay && meta ? {
-                      left: `${overlay.x / meta.width * 100}%`,
-                      top: `${overlay.y / meta.height * 100}%`,
-                      width: `${overlay.width / meta.width * 100}%`,
+                  <div
+                    className="pointer-events-none absolute inset-auto"
+                    style={overlay ? {
+                      left: `${overlay.x * 100}%`,
+                      top: `${overlay.y * 100}%`,
+                      width: `${overlay.width * 100}%`,
+                      height: `${overlay.height * 100}%`,
                     } : { visibility: "hidden" }}
-                    onLoad={(event) => setLogoRatio(event.currentTarget.naturalWidth / event.currentTarget.naturalHeight)}
-                    onError={() => setLogoError("Não foi possível abrir o logo. Escolha uma imagem PNG, JPG ou WebP.")}
-                  />
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element -- Prévia do arquivo local e fonte de pixels para a exportação. */}
+                    <img
+                      key={logoUrl}
+                      ref={logo}
+                      src={logoUrl}
+                      alt=""
+                      draggable={false}
+                      className="block size-full"
+                      onLoad={(event) => setLogoRatio(event.currentTarget.naturalWidth / event.currentTarget.naturalHeight)}
+                      onError={() => setLogoError("Não foi possível abrir o logo. Escolha uma imagem PNG, JPG ou WebP.")}
+                    />
+                    {freePlacement && overlay && !exporting && (
+                      <>
+                        <button
+                          type="button"
+                          aria-label="Mover logo na prévia"
+                          aria-describedby="editor-logo-gesture"
+                          className="pointer-events-auto absolute inset-0 touch-none cursor-move border border-white shadow-[0_0_0_1px_#00545f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-300"
+                          onPointerDown={(event) => startLogoGesture(event, "move")}
+                          onPointerMove={moveLogoPointer}
+                          onPointerUp={endLogoGesture}
+                          onLostPointerCapture={endLogoGesture}
+                          onKeyDown={(event) => moveLogoWithKeys(event, "move")}
+                        />
+                        <button
+                          type="button"
+                          aria-label="Redimensionar logo na prévia"
+                          aria-describedby="editor-logo-gesture"
+                          className="pointer-events-auto absolute right-0 bottom-0 grid size-8 translate-x-1/3 translate-y-1/3 touch-none cursor-nwse-resize place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-teal-300"
+                          onPointerDown={(event) => startLogoGesture(event, "resize")}
+                          onPointerMove={moveLogoPointer}
+                          onPointerUp={endLogoGesture}
+                          onLostPointerCapture={endLogoGesture}
+                          onKeyDown={(event) => moveLogoWithKeys(event, "resize")}
+                        >
+                          <span className="size-3.5 rounded-full border-2 border-teal-800 bg-white" />
+                        </button>
+                      </>
+                    )}
+                  </div>
                 )}
               </div>
             </div>
@@ -223,11 +353,34 @@ export function VideoEditor() {
               <div className="flex flex-wrap items-end gap-2">
                 <label className="min-w-36 flex-1 space-y-1 text-sm text-zinc-700">
                   <span>Posição do logo</span>
-                  <select className={controlClass} value={position} onChange={(event) => { clearResult(); setPosition(event.target.value as WatermarkPosition); }}>
+                  <select className={controlClass} disabled={!overlay} value={freePlacement ? "free" : placement} onChange={(event) => {
+                    const value = event.target.value;
+                    if (value === "free" && displayedPlacement) changePlacement(displayedPlacement);
+                    else if (value !== "free") changePlacement(value as WatermarkPosition);
+                  }}>
                     {Object.entries(watermarkPositions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                    <option value="free">Posição livre</option>
                   </select>
                 </label>
                 <Button type="button" variant="ghost" onClick={() => selectLogo()}>Remover logo</Button>
+              </div>
+            )}
+            {freePlacement && displayedPlacement && (
+              <div className="space-y-2">
+                <label className="block text-sm text-zinc-700">
+                  <span>Tamanho do logo</span>
+                  <input
+                    type="range"
+                    min={MIN_WATERMARK_SCALE * 100}
+                    max={100}
+                    value={Math.round(displayedPlacement.scale * 100)}
+                    onChange={(event) => changePlacement({ ...displayedPlacement, scale: event.target.valueAsNumber / 100 })}
+                    className="block h-9 w-full cursor-pointer accent-teal-700"
+                  />
+                </label>
+                <p id="editor-logo-gesture" className="text-xs text-zinc-600">
+                  Arraste o logo na prévia para mover. Use a alça no canto para redimensionar. Pelo teclado, use as setas.
+                </p>
               </div>
             )}
           </section>
