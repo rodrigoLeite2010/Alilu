@@ -18,14 +18,13 @@ export const VIDEOS_CATEGORY = {
   name: "Vídeos",
   shortName: "Vídeos",
   path: "/videos",
-  title: "Editor de Vídeo Split-Screen para Reels e Shorts",
-  subtitle:
-    "Combine dois vídeos MP4 em split-screen — um em cima, outro embaixo — e exporte pronto para Reels, Shorts e TikTok. Grátis e sem cadastro.",
+  title: "Ferramentas de vídeo",
+  subtitle: "Corte um vídeo, aplique seu logo ou combine dois clipes em split-screen.",
   description:
-    "Monte vídeos verticais em split-screen combinando um vídeo principal com um vídeo complementar (satisfatório), com corte, loop e controle de áudio.",
-  metaTitle: "Editor de Vídeo Split-Screen Grátis (Reels, Shorts, TikTok) | ALILU",
+    "Edite vídeos com corte por tempo e marca d’água ou combine dois clipes em split-screen.",
+  metaTitle: "Editor de Vídeo Grátis com Corte, Marca d’Água e Split-Screen | ALILU",
   metaDescription:
-    "Combine dois vídeos em split-screen — principal em cima, complementar embaixo — direto do navegador. Corte trechos, repita o complementar em loop e baixe em MP4. Grátis e sem cadastro.",
+    "Corte trechos, aplique seu logo como marca d’água ou combine dois clipes em split-screen. Edite vídeos grátis e sem cadastro.",
   icon: "film",
 } as const;
 
@@ -41,12 +40,19 @@ export interface VideoTool {
   indexable: boolean;
 }
 
-/**
- * Ferramentas já publicadas da categoria. Nesta fase (Fase A) só existe o
- * editor de split-screen — layouts adicionais (picture-in-picture, texto
- * sobreposto, etc.) ficam para uma fase futura (ver relatório da Fase A).
- */
+export const videoEditorTool = {
+  id: "editor",
+  name: "Editor de vídeo",
+  shortName: "Editor de vídeo",
+  path: "/videos/editor",
+  description: "Corte um vídeo por tempo e aplique seu logo como marca d’água.",
+  icon: "scissors",
+  status: "ativo",
+  indexable: true,
+} satisfies VideoTool;
+
 export const videoTools: VideoTool[] = [
+  videoEditorTool,
   {
     id: "editor-split-screen",
     name: "Editor de Vídeo Split-Screen",

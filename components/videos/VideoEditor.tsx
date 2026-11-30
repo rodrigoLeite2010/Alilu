@@ -1,0 +1,256 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
+import { editVideo, VideoEditError, watermarkPositions, watermarkRect, type WatermarkPosition } from "@/lib/videos/edit-video";
+
+const fileInputClass = "block w-full min-w-0 rounded-md border border-zinc-300 bg-white text-sm text-zinc-700 file:mr-3 file:min-h-11 file:cursor-pointer file:border-0 file:bg-teal-50 file:px-3 file:font-semibold file:text-teal-900 disabled:opacity-60";
+const controlClass = "w-full min-w-0 rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 min-h-11 disabled:opacity-60";
+const disabledClass = "disabled:cursor-not-allowed disabled:opacity-50";
+const secondsFormat = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 3 });
+
+function useObjectUrl() {
+  const [url, setUrl] = useState<string>();
+  useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
+  return [url, setUrl] as const;
+}
+
+export function VideoEditor() {
+  const [file, setFile] = useState<File>();
+  const [videoUrl, setVideoUrl] = useObjectUrl();
+  const [logoUrl, setLogoUrl] = useObjectUrl();
+  const [resultUrl, setResultUrl] = useObjectUrl();
+  const [resultName, setResultName] = useState("");
+  const [meta, setMeta] = useState<{ width: number; height: number; duration: number }>();
+  const [logoRatio, setLogoRatio] = useState<number>();
+  const [position, setPosition] = useState<WatermarkPosition>("bottom-right");
+  const [start, setStart] = useState("0");
+  const [end, setEnd] = useState("");
+  const [progress, setProgress] = useState<number>();
+  const [videoError, setVideoError] = useState("");
+  const [logoError, setLogoError] = useState("");
+  const [exportError, setExportError] = useState("");
+  const video = useRef<HTMLVideoElement>(null);
+  const logo = useRef<HTMLImageElement>(null);
+  const logoInput = useRef<HTMLInputElement>(null);
+  const previewEnd = useRef<number | null>(null);
+  const exportJob = useRef<AbortController | null>(null);
+
+  useEffect(() => () => exportJob.current?.abort(), []);
+
+  const startSeconds = Number(start);
+  const endSeconds = Number(end);
+  const validRange = Boolean(meta && start !== "" && end !== "" && startSeconds >= 0 && startSeconds < endSeconds && endSeconds <= meta.duration);
+  const exporting = progress !== undefined;
+  const overlay = meta && logoRatio ? watermarkRect(meta.width, meta.height, logoRatio, position) : null;
+
+  function clearResult() {
+    setResultUrl(undefined);
+    setExportError("");
+    previewEnd.current = null;
+  }
+
+  function selectVideo(nextFile?: File) {
+    setFile(nextFile);
+    setVideoUrl(nextFile ? URL.createObjectURL(nextFile) : undefined);
+    setMeta(undefined);
+    setStart("0");
+    setEnd("");
+    setVideoError("");
+    selectLogo();
+  }
+
+  function selectLogo(nextFile?: File) {
+    clearResult();
+    setLogoUrl(nextFile ? URL.createObjectURL(nextFile) : undefined);
+    setLogoRatio(undefined);
+    setLogoError("");
+    if (!nextFile && logoInput.current) logoInput.current.value = "";
+  }
+
+  function loadVideo(element: HTMLVideoElement) {
+    const { videoWidth: width, videoHeight: height, duration } = element;
+    if (!width || !height || !Number.isFinite(duration) || duration <= 0) {
+      setVideoError("Escolha um arquivo de vídeo com duração válida.");
+      return;
+    }
+    setMeta({ width, height, duration });
+    setEnd(String(duration));
+  }
+
+  function playRange() {
+    if (!video.current || !validRange) return;
+    video.current.currentTime = startSeconds;
+    previewEnd.current = endSeconds;
+    void video.current.play().catch(() => { previewEnd.current = null; });
+  }
+
+  async function exportVideo() {
+    if (!file || !validRange || (logoUrl && !logoRatio) || exportJob.current) return;
+    const job = new AbortController();
+    exportJob.current = job;
+    video.current?.pause();
+    clearResult();
+    setProgress(0);
+
+    try {
+      const result = await editVideo({
+        file, start: startSeconds, end: endSeconds, logo: logo.current, position, signal: job.signal,
+        onProgress: (fraction) => setProgress(Math.round(fraction * 100)),
+      });
+      job.signal.throwIfAborted();
+      setResultName(`${file.name.replace(/\.[^.]+$/, "")}-editado.${result.extension}`);
+      setResultUrl(URL.createObjectURL(result.blob));
+    } catch (error) {
+      if (!job.signal.aborted) {
+        setExportError(error instanceof VideoEditError
+          ? error.message
+          : "Não foi possível exportar este vídeo. Tente com outro arquivo ou no Chrome ou Edge atualizado.");
+      }
+    } finally {
+      exportJob.current = null;
+      setProgress(undefined);
+    }
+  }
+
+  return (
+    <div>
+      <fieldset disabled={exporting} className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-4 rounded-xl border border-zinc-200 bg-white p-4 sm:p-5">
+          <div>
+            <label htmlFor="editor-video" className="mb-2 block text-sm font-semibold text-zinc-900">Arquivo de vídeo</label>
+            <input
+              id="editor-video"
+              type="file"
+              accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
+              onChange={(event) => selectVideo(event.target.files?.[0])}
+              className={fileInputClass}
+              aria-describedby="editor-video-formats"
+            />
+            <p id="editor-video-formats" className="mt-2 text-xs text-zinc-600">MP4, MOV ou WebM. Os arquivos são processados no seu dispositivo.</p>
+          </div>
+
+          {videoError && <p role="alert" className="text-sm text-red-700">{videoError}</p>}
+          {videoUrl && !videoError ? (
+            <div className="overflow-hidden rounded-lg bg-black">
+              <div className="relative mx-auto max-w-full" style={{ width: meta ? Math.min(720, 420 * meta.width / meta.height) : undefined }}>
+                <video
+                  key={videoUrl}
+                  ref={video}
+                  src={videoUrl}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  aria-label="Prévia do vídeo"
+                  className="block w-full"
+                  onLoadedMetadata={(event) => loadVideo(event.currentTarget)}
+                  onError={() => {
+                    setMeta(undefined);
+                    clearResult();
+                    setVideoError("O navegador não conseguiu abrir este vídeo. Tente um MP4 com vídeo H.264.");
+                  }}
+                  onPause={() => { previewEnd.current = null; }}
+                  onTimeUpdate={(event) => {
+                    const element = event.currentTarget;
+                    if (previewEnd.current !== null && element.currentTime >= previewEnd.current) {
+                      element.currentTime = previewEnd.current;
+                      previewEnd.current = null;
+                      element.pause();
+                    }
+                  }}
+                />
+                {logoUrl && !logoError && (
+                  // eslint-disable-next-line @next/next/no-img-element -- Prévia do arquivo local e fonte de pixels para a exportação.
+                  <img
+                    key={logoUrl}
+                    ref={logo}
+                    src={logoUrl}
+                    alt=""
+                    className="pointer-events-none absolute"
+                    style={overlay && meta ? {
+                      left: `${overlay.x / meta.width * 100}%`,
+                      top: `${overlay.y / meta.height * 100}%`,
+                      width: `${overlay.width / meta.width * 100}%`,
+                    } : { visibility: "hidden" }}
+                    onLoad={(event) => setLogoRatio(event.currentTarget.naturalWidth / event.currentTarget.naturalHeight)}
+                    onError={() => setLogoError("Não foi possível abrir o logo. Escolha uma imagem PNG, JPG ou WebP.")}
+                  />
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="grid min-h-40 place-content-center justify-items-center gap-2 rounded-lg border border-dashed border-zinc-300 bg-zinc-50 p-4 text-center text-sm text-zinc-500">
+              <Icon name="film" className="size-7" />
+              A prévia aparece aqui ao selecionar um vídeo.
+            </div>
+          )}
+        </div>
+
+        <div className="min-w-0 divide-y divide-zinc-200 rounded-xl border border-zinc-200 bg-white px-4 sm:px-5">
+          <section className="space-y-3 py-4" aria-labelledby="editor-trim-heading">
+            <h2 id="editor-trim-heading" className="text-base font-semibold text-zinc-900">Cortar vídeo</h2>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="space-y-1 text-sm text-zinc-700">
+                <span>Início (s)</span>
+                <input type="number" min="0" max={meta?.duration} step="any" required value={start} disabled={!meta} className={controlClass}
+                  onChange={(event) => { clearResult(); setStart(event.target.value); }} />
+              </label>
+              <label className="space-y-1 text-sm text-zinc-700">
+                <span>Fim (s)</span>
+                <input type="number" min="0" max={meta?.duration} step="any" required value={end} disabled={!meta} className={controlClass}
+                  onChange={(event) => { clearResult(); setEnd(event.target.value); }} />
+              </label>
+            </div>
+            {meta && (validRange ? (
+              <p className="text-sm text-zinc-600">Duração do trecho {secondsFormat.format(endSeconds - startSeconds)} s</p>
+            ) : (
+              <p role="status" className="text-sm text-red-700">Escolha um início antes do fim, entre 0 e {secondsFormat.format(meta.duration)} s.</p>
+            ))}
+            <Button type="button" variant="secondary" disabled={!validRange} onClick={playRange} className={disabledClass}>Reproduzir trecho</Button>
+          </section>
+
+          <section className="space-y-3 py-4" aria-labelledby="editor-watermark-heading">
+            <h2 id="editor-watermark-heading" className="text-base font-semibold text-zinc-900">Marca d’água</h2>
+            <div>
+              <label htmlFor="editor-logo" className="mb-1 block text-sm text-zinc-700">Logo (opcional)</label>
+              <input id="editor-logo" ref={logoInput} type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" disabled={!meta}
+                className={fileInputClass} onChange={(event) => selectLogo(event.target.files?.[0])} aria-describedby="editor-logo-formats" />
+              <p id="editor-logo-formats" className="mt-2 text-xs text-zinc-600">PNG, JPG ou WebP. Use PNG para um fundo transparente.</p>
+              {logoError && <p role="alert" className="mt-2 text-sm text-red-700">{logoError}</p>}
+            </div>
+            {logoUrl && (
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="min-w-36 flex-1 space-y-1 text-sm text-zinc-700">
+                  <span>Posição do logo</span>
+                  <select className={controlClass} value={position} onChange={(event) => { clearResult(); setPosition(event.target.value as WatermarkPosition); }}>
+                    {Object.entries(watermarkPositions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                </label>
+                <Button type="button" variant="ghost" onClick={() => selectLogo()}>Remover logo</Button>
+              </div>
+            )}
+          </section>
+        </div>
+      </fieldset>
+
+      <div className="mt-5 flex flex-wrap items-center gap-3">
+        <Button type="button" disabled={exporting || !validRange || Boolean(logoUrl && !logoRatio)} onClick={exportVideo} className={disabledClass}>
+          Exportar vídeo
+        </Button>
+        {exporting && (
+          <>
+            <span role="status" className="text-sm text-zinc-700">Exportando… {progress}%</span>
+            <Button type="button" variant="secondary" onClick={() => exportJob.current?.abort()}>Cancelar</Button>
+          </>
+        )}
+        {resultUrl && (
+          <a href={resultUrl} download={resultName} className="inline-flex min-h-11 items-center gap-2 rounded-md bg-teal-50 px-4 py-2 text-sm font-semibold text-teal-900 hover:bg-teal-100">
+            <Icon name="download" className="size-4" /> Baixar vídeo editado
+          </a>
+        )}
+      </div>
+      {exportError && <p role="alert" className="mt-3 text-sm text-red-700">{exportError}</p>}
+    </div>
+  );
+}

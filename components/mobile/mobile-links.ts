@@ -24,6 +24,7 @@ export const createInstagramLinks: MobileLink[] = [
 
 /** Nome curto e descrição de cada ferramenta de vídeo no celular; os caminhos vêm de data/videos.ts. */
 const videoCopy: Record<string, { label: string; description: string }> = {
+  editor: { label: "Editor de vídeo", description: "Corte e marca d’água" },
   "editor-split-screen": { label: "Split Screen", description: "Dois vídeos em um só" },
   "imagem-para-video": { label: "Vídeo com IA", description: "Animar uma imagem" },
   "importar-instagram": { label: "Importar do Instagram", description: "Reel, vídeo ou foto pública" },

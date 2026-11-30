@@ -29,21 +29,20 @@ const faq: ToolFaqItem[] = [
       "Não. Os dois vídeos que você envia são usados só para gerar o resultado e são apagados do servidor logo depois que o processamento termina — em caso de sucesso ou de erro. Só o vídeo final gerado fica disponível para download.",
   },
   {
-    question: "Quais formatos de vídeo são aceitos?",
+    question: "Quais formatos são aceitos no split-screen?",
     answer: "MP4, MOV (QuickTime) e WEBM. O resultado final é sempre exportado em MP4, pronto para redes sociais.",
   },
   {
-    question: "Existe limite de tamanho ou duração?",
+    question: "Existe limite de tamanho ou duração no split-screen?",
     answer: `Cada vídeo enviado pode ter até ${maxInputMegabytes} MB. O vídeo final segue a duração do vídeo original, sem limite fixo.`,
   },
   {
-    question: "O resultado tem marca d'água?",
-    answer:
-      "Não. O vídeo gerado sai sem nenhuma marca d'água. (Uma marca d'água opcional pode vir a ser oferecida no futuro, mas nunca é aplicada sem você escolher.)",
+    question: "Como adiciono meu logo ao vídeo?",
+    answer: "Abra o Editor de vídeo e escolha uma imagem para usar como marca d’água. Você pode escolher o canto e conferir a prévia antes de baixar.",
   },
   {
     question: "Preciso fazer login e pagar para usar?",
-    answer: "O editor split-screen é gratuito e funciona sem cadastro. Imagem para Vídeo com IA exige conta e usa créditos. Importar do Instagram exige conta e pode depender do plano e da cota disponível. Baixar ou importar do YouTube exige conta e pode depender do plano.",
+    answer: "O Editor de vídeo e o Split-Screen são gratuitos e funcionam sem cadastro. Imagem para Vídeo com IA exige conta e usa créditos. Importar do Instagram exige conta e pode depender do plano e da cota disponível. Baixar ou importar do YouTube exige conta e pode depender do plano.",
   },
 ];
 
@@ -63,14 +62,13 @@ export default function VideosCategoryPage() {
       </section>
 
       {/*
-        No celular as ferramentas vêm primeiro (max-md:order-first) e as explicações
-        longas viram o bloco "Saiba mais" no fim; a partir de 768px a ordem e o
-        conteúdo são os de sempre.
+        As ferramentas aparecem primeiro. No celular, os detalhes do Split-Screen
+        ficam recolhidos nas seções de ajuda.
       */}
       <div className="flex flex-col">
       <section className="mt-10 hidden md:block">
         <SectionHeading
-          title="O que dá para fazer"
+          title="O que dá para fazer no Split-Screen"
           description="Monte vídeos verticais combinando dois clipes em split-screen — o formato clássico de vídeo de 'satisfação' que viralizou no TikTok e nos Reels."
         />
         <ul className="grid grid-cols-1 gap-3 text-sm text-zinc-700 sm:grid-cols-2">
@@ -91,10 +89,10 @@ export default function VideosCategoryPage() {
         </ul>
       </section>
 
-      <section className="mt-6 max-md:order-first md:mt-10">
+      <section className="order-first mt-6 md:mt-10">
         <SectionHeading
           title="Ferramentas"
-          description="Split-screen grátis e sem cadastro. IA usa créditos; importações exigem conta e podem depender de plano."
+          description="Editor de vídeo e Split-Screen grátis e sem cadastro."
         />
         <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {activeTools.map((tool) => (
@@ -107,7 +105,7 @@ export default function VideosCategoryPage() {
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-white text-zinc-700 transition-colors group-hover:bg-teal-100 group-hover:text-teal-800">
                     <Icon name={tool.icon} className="h-5 w-5" />
                   </span>
-                  <Badge tone="brand">{tool.id === "editor-split-screen" ? "Grátis" : tool.id === "imagem-para-video" ? "Créditos de IA" : "Com conta"}</Badge>
+                  <Badge tone="brand">{tool.id === "editor" || tool.id === "editor-split-screen" ? "Grátis" : tool.id === "imagem-para-video" ? "Créditos de IA" : "Com conta"}</Badge>
                 </div>
                 <div>
                   <p className="font-semibold text-zinc-900 group-hover:text-teal-800">{tool.shortName}</p>
@@ -135,7 +133,7 @@ export default function VideosCategoryPage() {
         <div className="divide-y divide-zinc-200 rounded-lg border border-zinc-200 bg-white">
           <details className="group px-4 py-3">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between text-sm font-semibold text-zinc-900">
-              Como funciona
+              Como funciona o Split-Screen
               <Icon name="chevron-down" className="h-4 w-4 text-zinc-500 transition-transform group-open:rotate-180" />
             </summary>
             <ol className="mt-2 list-decimal space-y-2 pl-5 text-sm leading-relaxed text-zinc-700">
@@ -146,7 +144,7 @@ export default function VideosCategoryPage() {
           </details>
           <details className="group px-4 py-3">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between text-sm font-semibold text-zinc-900">
-              Limites e privacidade
+              Limites e privacidade do Split-Screen
               <Icon name="chevron-down" className="h-4 w-4 text-zinc-500 transition-transform group-open:rotate-180" />
             </summary>
             <p className="mt-2 text-sm leading-relaxed text-zinc-700">
@@ -172,7 +170,7 @@ export default function VideosCategoryPage() {
       </section>
 
       <section className="mt-10 hidden md:block">
-        <SectionHeading title="Como funciona" as="h2" />
+        <SectionHeading title="Como funciona o Split-Screen" as="h2" />
         <ol className="list-decimal space-y-2 pl-5 text-sm leading-relaxed text-zinc-700">
           <li>Envie o vídeo principal e o vídeo complementar (MP4, MOV ou WEBM).</li>
           <li>Escolha o formato de saída, a proporção do split e corte o trecho de cada vídeo.</li>
@@ -182,11 +180,10 @@ export default function VideosCategoryPage() {
       </section>
 
       <section className="mt-10 hidden md:block">
-        <SectionHeading title="Importante" as="h2" />
+        <SectionHeading title="Envio de arquivos no Split-Screen" as="h2" />
         <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
           <p>
-            Diferente das outras ferramentas do site (que processam tudo no seu navegador), esta envia os dois
-            vídeos para o servidor para gerar o resultado. Os arquivos enviados são apagados logo depois do
+            O Split-Screen envia os dois vídeos para o servidor para gerar o resultado. Os arquivos enviados são apagados logo depois do
             processamento — só o vídeo final gerado fica disponível para download. Cada vídeo enviado pode ter até{" "}
             {maxInputMegabytes} MB, e o resultado segue a duração do vídeo original.
           </p>

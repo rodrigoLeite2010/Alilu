@@ -1,0 +1,108 @@
+import type { AudioCodec, OutputFormat, VideoCodec, VideoSample } from "mediabunny";
+
+export const watermarkPositions = {
+  "bottom-right": "Inferior direito",
+  "bottom-left": "Inferior esquerdo",
+  "top-right": "Superior direito",
+  "top-left": "Superior esquerdo",
+} as const;
+
+export type WatermarkPosition = keyof typeof watermarkPositions;
+
+export class VideoEditError extends Error {}
+
+export function watermarkRect(width: number, height: number, logoRatio: number, position: WatermarkPosition) {
+  const margin = Math.min(width, height) * 0.04;
+  const logoWidth = Math.min(width * 0.18, height * 0.24 * logoRatio);
+  const logoHeight = logoWidth / logoRatio;
+  return {
+    x: position.endsWith("right") ? width - logoWidth - margin : margin,
+    y: position.startsWith("bottom") ? height - logoHeight - margin : margin,
+    width: logoWidth,
+    height: logoHeight,
+  };
+}
+
+interface EditVideoOptions {
+  file: File;
+  start: number;
+  end: number;
+  logo: HTMLImageElement | null;
+  position: WatermarkPosition;
+  signal: AbortSignal;
+  onProgress: (progress: number) => void;
+}
+
+export async function editVideo({ file, start, end, logo, position, signal, onProgress }: EditVideoOptions) {
+  if (typeof VideoEncoder === "undefined" || typeof VideoDecoder === "undefined") {
+    throw new VideoEditError("Este navegador não oferece suporte à exportação. Tente no Chrome ou Edge atualizado.");
+  }
+
+  const { BlobSource, BufferTarget, Conversion, Input, MP4, Mp4OutputFormat, Output, QTFF, WEBM, WebMOutputFormat } = await import("mediabunny");
+  const input = new Input({ formats: [MP4, QTFF, WEBM], source: new BlobSource(file) });
+  const formats = [
+    { format: new Mp4OutputFormat(), videoCodec: "avc", audioCodec: "aac", mimeType: "video/mp4", extension: "mp4" },
+    { format: new WebMOutputFormat(), videoCodec: "vp9", audioCodec: "opus", mimeType: "video/webm", extension: "webm" },
+  ] satisfies { format: OutputFormat; videoCodec: VideoCodec; audioCodec: AudioCodec; mimeType: string; extension: string }[];
+
+  let context: CanvasRenderingContext2D | null = null;
+  const process = logo ? (sample: VideoSample) => {
+    const { displayWidth: width, displayHeight: height } = sample;
+    if (!context) {
+      const canvas = document.createElement("canvas");
+      context = canvas.getContext("2d", { alpha: false });
+      if (!context) throw new VideoEditError("Não foi possível desenhar a marca d’água neste dispositivo.");
+    }
+    if (context.canvas.width !== width || context.canvas.height !== height) {
+      context.canvas.width = width;
+      context.canvas.height = height;
+    }
+    sample.draw(context, 0, 0);
+    const rect = watermarkRect(width, height, logo.naturalWidth / logo.naturalHeight, position);
+    context.drawImage(logo, rect.x, rect.y, rect.width, rect.height);
+    return context.canvas;
+  } : undefined;
+
+  try {
+    if (!(await input.getPrimaryVideoTrack())) throw new VideoEditError("O arquivo escolhido não contém um vídeo.");
+
+    for (const { format, videoCodec, audioCodec, mimeType, extension } of formats) {
+      signal.throwIfAborted();
+      const target = new BufferTarget();
+      const conversion = await Conversion.init({
+        input,
+        output: new Output({ format, target }),
+        tracks: "primary",
+        trim: { start, end },
+        copy: false,
+        video: { codec: videoCodec, process },
+        audio: { codec: audioCodec },
+        tags: {},
+        showWarnings: false,
+      });
+
+      if (!conversion.isValid || conversion.discardedTracks.length > 0 || signal.aborted) {
+        await conversion.cancel();
+        signal.throwIfAborted();
+        continue;
+      }
+
+      conversion.onProgress = onProgress;
+      const cancel = () => { void conversion.cancel().catch(() => undefined); };
+      signal.addEventListener("abort", cancel, { once: true });
+      try {
+        await conversion.execute();
+        signal.throwIfAborted();
+        if (target.buffer?.byteLength) {
+          return { blob: new Blob([target.buffer], { type: mimeType }), extension };
+        }
+      } finally {
+        signal.removeEventListener("abort", cancel);
+      }
+    }
+
+    throw new VideoEditError("Não foi possível exportar esse vídeo com os formatos de áudio e vídeo disponíveis neste navegador. Tente com um MP4 ou no Chrome ou Edge atualizado.");
+  } finally {
+    input.dispose();
+  }
+}
