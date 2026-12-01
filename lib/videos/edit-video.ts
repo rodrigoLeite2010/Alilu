@@ -48,13 +48,13 @@ interface EditVideoOptions {
   file: File;
   start: number;
   end: number;
-  logo: HTMLImageElement | null;
-  placement: WatermarkPlacement;
+  logo?: HTMLImageElement | null;
+  placement?: WatermarkPlacement;
   signal: AbortSignal;
   onProgress: (progress: number) => void;
 }
 
-export async function editVideo({ file, start, end, logo, placement, signal, onProgress }: EditVideoOptions) {
+export async function editVideo({ file, start, end, logo, placement = "bottom-right", signal, onProgress }: EditVideoOptions) {
   if (typeof VideoEncoder === "undefined" || typeof VideoDecoder === "undefined") {
     throw new VideoEditError("Este navegador não oferece suporte à exportação. Tente no Chrome ou Edge atualizado.");
   }

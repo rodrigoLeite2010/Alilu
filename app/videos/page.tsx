@@ -92,7 +92,7 @@ export default function VideosCategoryPage() {
       <section className="order-first mt-6 md:mt-10">
         <SectionHeading
           title="Ferramentas"
-          description="Editor de vídeo e Split-Screen grátis e sem cadastro."
+          description="Editor de vídeo, recortes e Split-Screen grátis e sem cadastro."
         />
         <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {activeTools.map((tool) => (
@@ -105,7 +105,7 @@ export default function VideosCategoryPage() {
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-white text-zinc-700 transition-colors group-hover:bg-teal-100 group-hover:text-teal-800">
                     <Icon name={tool.icon} className="h-5 w-5" />
                   </span>
-                  <Badge tone="brand">{tool.id === "editor" || tool.id === "editor-split-screen" ? "Grátis" : tool.id === "imagem-para-video" ? "Créditos de IA" : "Com conta"}</Badge>
+                  <Badge tone="brand">{["editor", "recortar-video", "editor-split-screen"].includes(tool.id) ? "Grátis" : tool.id === "imagem-para-video" ? "Créditos de IA" : "Com conta"}</Badge>
                 </div>
                 <div>
                   <p className="font-semibold text-zinc-900 group-hover:text-teal-800">{tool.shortName}</p>

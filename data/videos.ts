@@ -51,8 +51,20 @@ export const videoEditorTool = {
   indexable: true,
 } satisfies VideoTool;
 
+export const videoClipsTool = {
+  id: "recortar-video",
+  name: "Recortar vídeo",
+  shortName: "Recortar vídeo",
+  path: "/videos/recortar-video",
+  description: "Navegue pela linha do tempo, marque vários trechos e baixe cada clipe separadamente.",
+  icon: "scissors",
+  status: "ativo",
+  indexable: true,
+} satisfies VideoTool;
+
 export const videoTools: VideoTool[] = [
   videoEditorTool,
+  videoClipsTool,
   {
     id: "editor-split-screen",
     name: "Editor de Vídeo Split-Screen",
