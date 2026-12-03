@@ -45,7 +45,7 @@ export const videoEditorTool = {
   name: "Editor de vídeo",
   shortName: "Editor de vídeo",
   path: "/videos/editor",
-  description: "Corte um vídeo por tempo e aplique seu logo como marca d’água.",
+  description: "Corte um vídeo por tempo, escreva sobre a imagem e aplique seu logo como marca d’água.",
   icon: "scissors",
   status: "ativo",
   indexable: true,

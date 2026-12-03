@@ -50,11 +50,12 @@ interface EditVideoOptions {
   end: number;
   logo?: HTMLImageElement | null;
   placement?: WatermarkPlacement;
+  textOverlay?: HTMLCanvasElement | null;
   signal: AbortSignal;
   onProgress: (progress: number) => void;
 }
 
-export async function editVideo({ file, start, end, logo, placement = "bottom-right", signal, onProgress }: EditVideoOptions) {
+export async function editVideo({ file, start, end, logo, placement = "bottom-right", textOverlay, signal, onProgress }: EditVideoOptions) {
   if (typeof VideoEncoder === "undefined" || typeof VideoDecoder === "undefined") {
     throw new VideoEditError("Este navegador não oferece suporte à exportação. Tente no Chrome ou Edge atualizado.");
   }
@@ -67,20 +68,23 @@ export async function editVideo({ file, start, end, logo, placement = "bottom-ri
   ] satisfies { format: OutputFormat; videoCodec: VideoCodec; audioCodec: AudioCodec; mimeType: string; extension: string }[];
 
   let context: CanvasRenderingContext2D | null = null;
-  const process = logo ? (sample: VideoSample) => {
+  const process = logo || textOverlay ? (sample: VideoSample) => {
     const { displayWidth: width, displayHeight: height } = sample;
     if (!context) {
       const canvas = document.createElement("canvas");
       context = canvas.getContext("2d", { alpha: false });
-      if (!context) throw new VideoEditError("Não foi possível desenhar a marca d’água neste dispositivo.");
+      if (!context) throw new VideoEditError("Não foi possível aplicar o texto ou a marca d’água neste dispositivo.");
     }
     if (context.canvas.width !== width || context.canvas.height !== height) {
       context.canvas.width = width;
       context.canvas.height = height;
     }
     sample.draw(context, 0, 0);
-    const rect = watermarkRect(width, height, logo.naturalWidth / logo.naturalHeight, placement);
-    context.drawImage(logo, rect.x * width, rect.y * height, rect.width * width, rect.height * height);
+    if (logo) {
+      const rect = watermarkRect(width, height, logo.naturalWidth / logo.naturalHeight, placement);
+      context.drawImage(logo, rect.x * width, rect.y * height, rect.width * width, rect.height * height);
+    }
+    if (textOverlay) context.drawImage(textOverlay, 0, 0, width, height);
     return context.canvas;
   } : undefined;
 

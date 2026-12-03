@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
+import { POST_FONTS } from "@/lib/instagram/fonts";
+import { defaultVideoText, drawVideoText, videoTextPositions, type VideoText } from "@/lib/videos/video-text";
 import {
   editVideo,
   MIN_WATERMARK_SCALE,
@@ -53,6 +55,7 @@ export function VideoEditor() {
   const [meta, setMeta] = useState<{ width: number; height: number; duration: number }>();
   const [logoRatio, setLogoRatio] = useState<number>();
   const [placement, setPlacement] = useState<WatermarkPlacement>("bottom-right");
+  const [videoText, setVideoText] = useState<VideoText>(defaultVideoText);
   const [start, setStart] = useState("0");
   const [end, setEnd] = useState("");
   const [progress, setProgress] = useState<number>();
@@ -62,6 +65,7 @@ export function VideoEditor() {
   const video = useRef<HTMLVideoElement>(null);
   const logo = useRef<HTMLImageElement>(null);
   const logoInput = useRef<HTMLInputElement>(null);
+  const textCanvas = useRef<HTMLCanvasElement>(null);
   const previewEnd = useRef<number | null>(null);
   const exportJob = useRef<AbortController | null>(null);
   const logoGesture = useRef<LogoGesture | null>(null);
@@ -69,10 +73,15 @@ export function VideoEditor() {
 
   useEffect(() => () => exportJob.current?.abort(), []);
 
+  useLayoutEffect(() => {
+    if (textCanvas.current) drawVideoText(textCanvas.current, videoText);
+  }, [meta, videoText]);
+
   const startSeconds = Number(start);
   const endSeconds = Number(end);
   const validRange = Boolean(meta && start !== "" && end !== "" && startSeconds >= 0 && startSeconds < endSeconds && endSeconds <= meta.duration);
   const exporting = progress !== undefined;
+  const textScale = meta ? Math.min(1, 4096 / Math.max(meta.width, meta.height)) : 1;
   const overlay = meta && logoRatio ? watermarkRect(meta.width, meta.height, logoRatio, placement) : null;
   const freePlacement = typeof placement !== "string";
   const displayedPlacement = overlay ? { x: overlay.x, y: overlay.y, scale: Math.max(overlay.width, overlay.height) } : null;
@@ -90,7 +99,13 @@ export function VideoEditor() {
     setStart("0");
     setEnd("");
     setVideoError("");
+    setVideoText(defaultVideoText);
     selectLogo();
+  }
+
+  function updateVideoText(change: Partial<VideoText>) {
+    clearResult();
+    setVideoText((previous) => ({ ...previous, ...change }));
   }
 
   function selectLogo(nextFile?: File) {
@@ -202,7 +217,7 @@ export function VideoEditor() {
 
     try {
       const result = await editVideo({
-        file, start: startSeconds, end: endSeconds, logo: logo.current, placement, signal: job.signal,
+        file, start: startSeconds, end: endSeconds, logo: logo.current, placement, textOverlay: textCanvas.current, signal: job.signal,
         onProgress: (fraction) => setProgress(Math.round(fraction * 100)),
       });
       job.signal.throwIfAborted();
@@ -223,7 +238,7 @@ export function VideoEditor() {
   return (
     <div>
       <fieldset disabled={exporting} className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-        <div className="min-w-0 space-y-4 rounded-xl border border-zinc-200 bg-white p-4 sm:p-5">
+        <div className="min-w-0 space-y-4 rounded-xl border border-zinc-200 bg-white p-4 sm:p-5 lg:sticky lg:top-20 lg:self-start">
           <div>
             <label htmlFor="editor-video" className="mb-2 block text-sm font-semibold text-zinc-900">Arquivo de vídeo</label>
             <input
@@ -317,6 +332,16 @@ export function VideoEditor() {
                     )}
                   </div>
                 )}
+                {meta && videoText.value.trim() && (
+                  <canvas
+                    ref={textCanvas}
+                    width={Math.max(1, Math.round(meta.width * textScale))}
+                    height={Math.max(1, Math.round(meta.height * textScale))}
+                    role="img"
+                    aria-label={`Texto na prévia: ${videoText.value}`}
+                    className="pointer-events-none absolute inset-0 size-full"
+                  />
+                )}
               </div>
             </div>
           ) : (
@@ -406,6 +431,57 @@ export function VideoEditor() {
                 </p>
               </div>
             )}
+          </section>
+
+          <section className="space-y-3 py-4" aria-labelledby="editor-text-heading">
+            <h2 id="editor-text-heading" className="text-base font-semibold text-zinc-900">Texto no vídeo</h2>
+            <div>
+              <label htmlFor="editor-video-text" className="mb-1 block text-sm text-zinc-700">Texto (opcional)</label>
+              <textarea
+                id="editor-video-text"
+                rows={2}
+                maxLength={300}
+                value={videoText.value}
+                disabled={!meta}
+                onChange={(event) => updateVideoText({ value: event.target.value })}
+                className={controlClass}
+              />
+            </div>
+            <div>
+              <label htmlFor="editor-text-font" className="mb-1 block text-sm text-zinc-700">Fonte</label>
+              <select id="editor-text-font" className={controlClass} disabled={!meta} value={videoText.fontId} onChange={(event) => updateVideoText({ fontId: event.target.value })}>
+                {POST_FONTS.map((font) => <option key={font.id} value={font.id}>{font.label}</option>)}
+              </select>
+            </div>
+            <div className="grid grid-cols-2 items-start gap-3">
+              <div>
+                <label htmlFor="editor-text-size" className="mb-1 block text-sm text-zinc-700">Tamanho da fonte</label>
+                <input
+                  id="editor-text-size"
+                  type="range"
+                  min={3}
+                  max={20}
+                  value={videoText.size}
+                  aria-valuetext={`${videoText.size}% do lado menor do vídeo`}
+                  disabled={!meta}
+                  onChange={(event) => updateVideoText({ size: event.target.valueAsNumber })}
+                  className="block h-11 w-full cursor-pointer accent-teal-700 disabled:opacity-60"
+                />
+              </div>
+              <div>
+                <label htmlFor="editor-text-position" className="mb-1 block text-sm text-zinc-700">Posição do texto</label>
+                <select
+                  id="editor-text-position"
+                  className={controlClass}
+                  disabled={!meta}
+                  value={videoText.position}
+                  onChange={(event) => updateVideoText({ position: event.target.value as VideoText["position"] })}
+                >
+                  {Object.entries(videoTextPositions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </div>
+            </div>
+            <p className="text-xs text-zinc-600">O texto aparece durante todo o trecho exportado.</p>
           </section>
         </div>
       </fieldset>
