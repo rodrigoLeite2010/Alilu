@@ -16,6 +16,28 @@ export const RADAR_THEME = "radar";
 
 export type MissingCaptionPolicy = "DEFAULT" | "REVIEW";
 
+export async function hidePublishedRadarItems(userId: string, radarId: string, itemIds: string[]): Promise<string[]> {
+  const db = getDb();
+  const rows = await db`
+    with removed as (
+      update video_queue_items i set removed_from_radar_at = now(), updated_at = now()
+      from video_queues q
+      where q.id = ${radarId} and q.user_id = ${userId} and q.kind = ${RADAR_KIND} and q.status <> 'ARCHIVED'
+        and i.queue_id = q.id and i.user_id = q.user_id and i.id = any(${itemIds}::uuid[])
+        and i.status = 'PUBLISHED' and i.removed_from_radar_at is null
+      returning i.id, i.queue_id
+    ), logged as (
+      insert into video_queue_events (queue_id, item_id, event, message)
+      select queue_id, case when count(*) = 1 then (array_agg(id))[1] else null end, 'published_removed',
+        case when count(*) = 1 then '1 vídeo publicado excluído da lista.'
+             else count(*)::text || ' vídeos publicados excluídos da lista.' end
+      from removed group by queue_id
+    )
+    select id from removed
+  `;
+  return rows.map((row) => row.id as string);
+}
+
 export interface InsertRadarInput {
   userId: string;
   name: string;

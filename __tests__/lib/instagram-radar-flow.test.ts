@@ -318,6 +318,40 @@ describe("criação do radar e seleção de conta", () => {
   });
 });
 
+describe("exclusão de vídeos publicados da lista do radar", () => {
+  it("oculta apenas os publicados selecionados no próprio radar, com histórico e deduplicação", async () => {
+    const seed = await seedUserWithAccount(db);
+    const otherUser = await seedUserWithAccount(db, "2");
+    const { radarId } = await createRadar(seed);
+    const otherRadar = await createRadar(seed, { links: links(1, "outro") });
+    await importAll();
+    await activate(seed, radarId);
+    const [first, second, third] = await items(radarId);
+    const [otherItem] = await items(otherRadar.radarId);
+    const publishedIds = [String(first.id), String(second.id)];
+    const postIds = [String(first.post_id), String(second.post_id)];
+    await db.sql`update instagram_posts set status = 'PUBLISHED', published_at = now(), meta_media_id = 'reel-publicado' where id = any(${postIds}::uuid[])`;
+    await db.sql`update video_queue_items set status = 'PUBLISHED', published_at = now() where id = any(${[...publishedIds, String(otherItem.id)]}::uuid[])`;
+
+    await expect(radarService.removePublishedRadarItems(otherUser.userId, radarId, publishedIds)).rejects.toMatchObject({ httpStatus: 404 });
+    await expect(radarService.removePublishedRadarItems(seed.userId, radarId, ["inválido"])).rejects.toMatchObject({ httpStatus: 400 });
+    const selection = [...publishedIds, publishedIds[0], String(third.id), String(otherItem.id)];
+    expect((await radarService.removePublishedRadarItems(seed.userId, radarId, selection)).sort()).toEqual(publishedIds.sort());
+    expect(await radarService.removePublishedRadarItems(seed.userId, radarId, selection)).toEqual([]);
+
+    const dashboard = await radarService.getRadarDashboard(seed.userId, radarId);
+    expect(dashboard.items.map(({ item }) => item.id)).toEqual([third.id]);
+    expect(dashboard.counts).toMatchObject({ total: 1, scheduled: 1, published: 0 });
+    expect(dashboard.events.filter((event) => event.event === "published_removed")).toHaveLength(1);
+    expect((await radarService.getRadarDashboard(seed.userId, otherRadar.radarId)).items).toHaveLength(1);
+    const posts = await db.sql`select status, meta_media_id from instagram_posts where id = any(${postIds}::uuid[])`;
+    expect(posts).toEqual(Array.from({ length: 2 }, () => ({ status: "PUBLISHED", meta_media_id: "reel-publicado" })));
+    expect(blob.del).not.toHaveBeenCalled();
+    const added = await radarService.addRadarLinks(seed.userId, radarId, { links: first.source_url, mode: "AUTHORIZED", authorized: true });
+    expect(added.added).toBe(0);
+  });
+});
+
 describe("importação por links", () => {
   it("3–5. 1, 10 e 100 links entram na fila persistente e são importados pelo importador existente", async () => {
     const seed = await seedUserWithAccount(db);

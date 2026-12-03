@@ -37,6 +37,7 @@ import {
 import { VideoQueueError } from "@/lib/video-queue/backend/queue-service";
 import {
   findUrlsAlreadyOnAccount,
+  hidePublishedRadarItems,
   insertRadar,
   listAccountOccupiedSlots,
   listActiveRadarLimitsForAccount,
@@ -84,6 +85,16 @@ export async function requireRadar(userId: string, radarId: string): Promise<Vid
   const queue = await getQueueForUser(radarId, userId);
   if (!queue || queue.status === "ARCHIVED" || !isRadarQueue(queue)) throw new RadarError("Radar não encontrado.", 404, "NOT_FOUND");
   return queue;
+}
+
+export async function removePublishedRadarItems(userId: string, radarId: string, itemIds: unknown) {
+  if (!Array.isArray(itemIds) || itemIds.length === 0 || itemIds.length > MAX_ITEMS_PER_QUEUE ||
+    itemIds.some((id) => typeof id !== "string" || !UUID.test(id))) {
+    throw new RadarError("Selecione vídeos publicados do radar para excluir.");
+  }
+
+  const radar = await requireRadar(userId, radarId);
+  return hidePublishedRadarItems(userId, radar.id, [...new Set<string>(itemIds)]);
 }
 
 /** A conta precisa ser DO USUÁRIO e estar conectada. Nunca há conta padrão nem troca automática. */
@@ -395,7 +406,7 @@ export async function listRadarsOverview(userId: string): Promise<RadarOverview[
 export async function getRadarDashboard(userId: string, radarId: string, now: Date = new Date()) {
   const queue = await requireRadar(userId, radarId);
   const [items, countsMap, posts, events, account] = await Promise.all([
-    listItemsForQueue(queue.id, userId),
+    listItemsForQueue(queue.id, userId, { excludeRemoved: true }),
     countItemsByQueue(userId, queue.id),
     listPostsForQueue(queue.id, userId),
     listEvents(queue.id, userId, 80),

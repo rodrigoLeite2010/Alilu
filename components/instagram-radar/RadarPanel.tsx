@@ -32,6 +32,7 @@ const EVENT_LABEL: Record<string, string> = {
   file_uploaded: "Arquivo enviado",
   scheduled: "Publicação agendada",
   published: "Publicado",
+  published_removed: "Publicado excluído da lista",
   planning_failed: "Não agendado",
   cancelled: "Cancelado",
   removed: "Link removido",
@@ -58,6 +59,7 @@ export function RadarPanel({ radarId, userId, justCreated = false, isAdmin = fal
   const [loadError, setLoadError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(justCreated ? "Radar criado como rascunho. Confira a programação e clique em “Ativar radar” para começar a publicar." : null);
   const [busy, setBusy] = useState(false);
+  const [selectedPublished, setSelectedPublished] = useState<string[]>([]);
   const [tab, setTab] = useState<Tab>(youtubeResult || openYoutube ? "youtube" : justCreated ? "programacao" : "videos");
 
   const apply = useCallback((result: { data: RadarDashboardDto | null; error: string | null }) => {
@@ -109,6 +111,36 @@ export function RadarPanel({ radarId, userId, justCreated = false, isAdmin = fal
   const { radar, counts, account, preview } = data;
   const tz = radar.schedule.timezone;
   const visibleItems = data.items.filter((item) => item.status !== "CANCELLED");
+  const publishedIds = visibleItems.filter((item) => item.status === "PUBLISHED").map((item) => item.id);
+  const selectedIds = publishedIds.filter((id) => selectedPublished.includes(id));
+  const allPublishedSelected = publishedIds.length > 0 && selectedIds.length === publishedIds.length;
+
+  const removePublished = async (itemIds: string[]) => {
+    if (busy || itemIds.length === 0) return;
+    const selection = itemIds.length === 1 ? "este vídeo publicado" : `${itemIds.length} vídeos publicados`;
+    if (!window.confirm(`Excluir ${selection} da lista do Radar no Alilu?`)) return;
+
+    setBusy(true);
+    setMessage(null);
+    try {
+      const response = await fetch(`/api/instagram-radars/${radarId}/items`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ itemIds }),
+      });
+      if (!response.ok) return setMessage(await readRadarApiError(response, "Não foi possível excluir os vídeos do Radar."));
+      const { removedIds } = (await response.json()) as { removedIds: string[] };
+      const count = removedIds.length;
+      setSelectedPublished((previous) => previous.filter((id) => !itemIds.includes(id)));
+      await load();
+      setMessage(count === 0 ? "Nenhum dos itens selecionados estava disponível para exclusão." :
+        count === 1 ? "1 vídeo excluído da lista do Radar." : `${count} vídeos excluídos da lista do Radar.`);
+    } catch {
+      setMessage("Não foi possível excluir os vídeos do Radar.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const move = async (itemId: string, direction: -1 | 1) => {
     const ids = visibleItems.map((item) => item.id);
@@ -219,6 +251,28 @@ export function RadarPanel({ radarId, userId, justCreated = false, isAdmin = fal
 
       {tab === "videos" ? (
         <div className="space-y-3">
+          {publishedIds.length > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm">
+              <label className="flex min-h-10 items-center gap-2 text-zinc-800">
+                <input
+                  type="checkbox"
+                  checked={allPublishedSelected}
+                  disabled={busy}
+                  onChange={(event) => setSelectedPublished(event.target.checked ? publishedIds : [])}
+                  className="size-4 accent-teal-700"
+                />
+                Selecionar todos os publicados
+              </label>
+              <button
+                type="button"
+                disabled={busy || selectedIds.length === 0}
+                onClick={() => void removePublished(selectedIds)}
+                className="min-h-10 rounded-md px-3 py-1.5 font-semibold text-red-700 ring-1 ring-red-200 disabled:opacity-50"
+              >
+                Excluir selecionados{selectedIds.length > 0 ? ` (${selectedIds.length})` : ""}
+              </button>
+            </div>
+          ) : null}
           {counts.errors > 0 ? (
             <button type="button" disabled={busy} className="rounded-md px-3 py-1.5 text-sm font-semibold ring-1 ring-zinc-300" onClick={() => retry(null)}>
               Reprocessar todos os erros
@@ -239,6 +293,12 @@ export function RadarPanel({ radarId, userId, justCreated = false, isAdmin = fal
                 onMove={move}
                 onRetry={(id) => retry([id])}
                 setMessage={setMessage}
+                publishedActions={item.status === "PUBLISHED" ? {
+                  selected: selectedPublished.includes(item.id),
+                  busy,
+                  select: (selected) => setSelectedPublished((previous) => selected ? [...previous, item.id] : previous.filter((id) => id !== item.id)),
+                  remove: () => void removePublished([item.id]),
+                } : undefined}
               />
             ))}
           </ul>

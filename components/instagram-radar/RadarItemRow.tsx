@@ -44,10 +44,11 @@ interface Props {
   onMove: (itemId: string, direction: -1 | 1) => void;
   onRetry: (itemId: string) => void;
   setMessage: (message: string | null) => void;
+  publishedActions?: { selected: boolean; busy: boolean; select: (selected: boolean) => void; remove: () => void };
 }
 
 /** Um vídeo do radar: status, horário, publicação no Instagram, legenda (manual ou IA revisada), upload autorizado. */
-export function RadarItemRow({ item, index, total, userId, timezone, radarName, onChanged, onMove, onRetry, setMessage }: Props) {
+export function RadarItemRow({ item, index, total, userId, timezone, radarName, onChanged, onMove, onRetry, setMessage, publishedActions }: Props) {
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(item.title ?? "");
   const [caption, setCaption] = useState(item.caption ?? "");
@@ -130,6 +131,16 @@ export function RadarItemRow({ item, index, total, userId, timezone, radarName, 
   return (
     <li className="rounded-lg border border-zinc-200 bg-white p-3">
       <div className="flex gap-3">
+        {publishedActions ? (
+          <input
+            type="checkbox"
+            aria-label={`Selecionar vídeo publicado ${index + 1}`}
+            checked={publishedActions.selected}
+            disabled={publishedActions.busy}
+            onChange={(event) => publishedActions.select(event.target.checked)}
+            className="mt-1 size-4 shrink-0 accent-teal-700"
+          />
+        ) : null}
         <div className="h-24 w-14 shrink-0 overflow-hidden rounded bg-zinc-100">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           {item.thumbnailUrl ? <img src={item.thumbnailUrl} alt="" className="h-full w-full object-cover" /> : null}
@@ -209,6 +220,16 @@ export function RadarItemRow({ item, index, total, userId, timezone, radarName, 
               <a className="rounded px-2 py-1 ring-1 ring-zinc-300" href={item.videoUrl} target="_blank" rel="noreferrer">
                 Ver vídeo
               </a>
+            ) : null}
+            {publishedActions ? (
+              <button
+                type="button"
+                disabled={publishedActions.busy}
+                className="rounded px-2 py-1 text-red-700 ring-1 ring-red-200 disabled:opacity-50"
+                onClick={publishedActions.remove}
+              >
+                Excluir do Radar
+              </button>
             ) : null}
           </div>
 

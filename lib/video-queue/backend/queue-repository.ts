@@ -288,7 +288,8 @@ export async function countItemsByQueue(userId: string, queueId?: string): Promi
       min(i.scheduled_at_utc) filter (where i.status = 'SCHEDULED' and i.scheduled_at_utc > now() and p.status = 'SCHEDULED') as next_publication_at
     from video_queue_items i
     left join instagram_posts p on p.id = i.post_id
-    where i.user_id = ${userId} and (${queueId ?? null}::uuid is null or i.queue_id = ${queueId ?? null}::uuid)
+    where i.user_id = ${userId} and i.removed_from_radar_at is null
+      and (${queueId ?? null}::uuid is null or i.queue_id = ${queueId ?? null}::uuid)
     group by i.queue_id
   `;
   const map = new Map<string, QueueCounts>();
@@ -441,7 +442,10 @@ export async function findDuplicateFileForAccount(userId: string, instagramAccou
 
 export async function countActiveItems(queueId: string): Promise<number> {
   const db = getDb();
-  const rows = await db`select count(*)::int as n from video_queue_items where queue_id = ${queueId} and status <> 'CANCELLED'`;
+  const rows = await db`
+    select count(*)::int as n from video_queue_items
+    where queue_id = ${queueId} and status <> 'CANCELLED' and removed_from_radar_at is null
+  `;
   return Number(rows[0]?.n ?? 0);
 }
 
@@ -503,10 +507,13 @@ export async function findUrlsInOtherQueues(userId: string, queueId: string, url
   return rows.map((row) => row.normalized_url as string);
 }
 
-export async function listItemsForQueue(queueId: string, userId: string): Promise<VideoQueueItemRecord[]> {
+export async function listItemsForQueue(queueId: string, userId: string, { excludeRemoved = false } = {}): Promise<VideoQueueItemRecord[]> {
   const db = getDb();
   const rows = await db`
-    select * from video_queue_items where queue_id = ${queueId} and user_id = ${userId} order by position asc
+    select * from video_queue_items
+    where queue_id = ${queueId} and user_id = ${userId}
+      and (not ${excludeRemoved}::boolean or removed_from_radar_at is null)
+    order by position asc
   `;
   return rows.map(mapItem);
 }
