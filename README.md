@@ -135,6 +135,21 @@ Ver [`.env.example`](.env.example):
 | --- | --- |
 | `NEXT_PUBLIC_SITE_URL` | URL pública do site, usada em metadata (canonical, Open Graph) e no sitemap. Em produção: `https://alilu.com.br`. |
 
+### Publicar o Alilu
+
+No PowerShell, com a `main` sincronizada e `DATABASE_URL` apontando para o banco
+que será migrado, informe os arquivos do commit.
+
+```powershell
+.\scripts\publicar.ps1 -Arquivos 'app/videos/page.tsx', 'data/videos.ts' -Mensagem 'Atualiza a página de vídeos'
+```
+
+O script aplica `npm run db:migrate` antes do push para `origin/main` e aguarda
+a confirmação da Vercel. Se já houver um commit local após uma falha, use
+`.\scripts\publicar.ps1 -Retomar`. Com mais de uma conta GitHub configurada,
+use `-UsuarioGitHub` para indicar a conta do push. `GH_TOKEN` ou `GITHUB_TOKEN`
+é opcional para a consulta de status no GitHub.
+
 ### Servidor dedicado para downloads do YouTube
 
 Quando o YouTube restringe as requisições da hospedagem do Alilu, a aplicação
