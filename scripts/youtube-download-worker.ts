@@ -6,6 +6,7 @@ import type { ReadableStream } from "node:stream/web";
 import { runYoutubeDownload } from "../lib/youtube-import/backend/download-engine";
 import { YoutubeImportError } from "../lib/youtube-import/backend/errors";
 import { isValidYoutubeVideoId } from "../lib/youtube-import/url";
+import { isYoutubeSection, youtubeSectionHeader, youtubeSectionValue } from "../lib/youtube-import/download";
 
 const token = process.env.YOUTUBE_DOWNLOAD_WORKER_TOKEN;
 if (!token || token.length < 32) throw new Error("Defina YOUTUBE_DOWNLOAD_WORKER_TOKEN com um segredo de pelo menos 32 caracteres.");
@@ -41,7 +42,7 @@ const server = createServer({ requestTimeout: 10_000 }, async (request, response
       }
       chunks.push(chunk);
     }
-    let body: { videoId?: unknown; userKey?: unknown } | null = null;
+    let body: { videoId?: unknown; userKey?: unknown; section?: unknown } | null = null;
     try {
       body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     } catch {
@@ -50,7 +51,12 @@ const server = createServer({ requestTimeout: 10_000 }, async (request, response
     if (!isValidYoutubeVideoId(body?.videoId) || typeof body?.userKey !== "string" || !/^[a-f0-9]{64}$/.test(body.userKey)) {
       return sendError(response, 400, "Requisição inválida.", "INVALID_REQUEST");
     }
-    const file = await runYoutubeDownload(body.userKey, body.videoId, controller.signal);
+    const section = body.section;
+    if (section !== undefined && !isYoutubeSection(section)) {
+      return sendError(response, 400, "Trecho inválido.", "INVALID_SECTION");
+    }
+    if (section) response.setHeader(youtubeSectionHeader, youtubeSectionValue(section));
+    const file = await runYoutubeDownload(body.userKey, body.videoId, controller.signal, section);
     if (!file.body) throw new Error("O serviço de download não retornou o arquivo.");
     response.writeHead(file.status, Object.fromEntries(file.headers));
     await pipeline(Readable.fromWeb(file.body as ReadableStream<Uint8Array>), response);

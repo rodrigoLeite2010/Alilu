@@ -59,6 +59,7 @@ type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 export interface YoutubeApiOptions {
   apiKey?: string | null;
+  accessToken?: string;
   fetchImpl?: FetchLike;
   timeoutMs?: number;
 }
@@ -237,7 +238,7 @@ export async function fetchYoutubeMetadata(videoId: string, options: YoutubeApiO
   const timeoutMs = options.timeoutMs ?? 8_000;
   const apiKey = options.apiKey === undefined ? (process.env.YOUTUBE_API_KEY ?? "").trim() : (options.apiKey ?? "").trim();
 
-  if (!apiKey) return fetchOembed(videoId, fetchImpl, timeoutMs);
+  if (!apiKey && !options.accessToken) return fetchOembed(videoId, fetchImpl, timeoutMs);
 
   const params = new URLSearchParams({
     part: "snippet,contentDetails,status",
@@ -248,7 +249,7 @@ export async function fetchYoutubeMetadata(videoId: string, options: YoutubeApiO
   const response = await request(
     fetchImpl,
     `${YOUTUBE_DATA_API_ENDPOINT}?${params.toString()}`,
-    { method: "GET", headers: { Accept: "application/json", "X-Goog-Api-Key": apiKey } },
+    { method: "GET", headers: { Accept: "application/json", ...(options.accessToken ? { Authorization: `Bearer ${options.accessToken}` } : { "X-Goog-Api-Key": apiKey }) } },
     timeoutMs,
   );
   if (!response.ok) throw await mapGoogleError(response);

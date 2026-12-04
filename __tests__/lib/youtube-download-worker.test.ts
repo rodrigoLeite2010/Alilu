@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { downloadYoutubeVideo } from "@/lib/youtube-import/backend/download-service";
+import { youtubeSectionHeader } from "@/lib/youtube-import/download";
 
 const endpoint = "https://downloads.example.org/download";
 const token = "example-worker-secret-longer-than-32-characters";
@@ -48,4 +49,19 @@ it("preserva o diagnóstico do servidor dedicado e exige HTTPS para um endereço
   vi.stubEnv("YOUTUBE_DOWNLOAD_WORKER_URL", "http://downloads.example.org/download");
   await expect(downloadYoutubeVideo("user-1", videoId, signal)).rejects.toMatchObject({ code: "DOWNLOAD_UNAVAILABLE" });
   expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+it("envia o intervalo e recusa um MP4 que o servidor não confirmou como recorte", async () => {
+  const baseHeaders = { "Content-Type": "video/mp4" };
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(new Response("video inteiro", { headers: baseHeaders }))
+    .mockResolvedValueOnce(new Response("recorte", { headers: { ...baseHeaders, [youtubeSectionHeader]: "1800-1967" } }));
+  vi.stubGlobal("fetch", fetchMock);
+  const signal = new AbortController().signal;
+  const section = { start: 1800, end: 1967 };
+
+  await expect(downloadYoutubeVideo("user-1", videoId, signal, section)).rejects.toMatchObject({ code: "SECTION_WORKER_UPDATE" });
+  const response = await downloadYoutubeVideo("user-1", videoId, signal, section);
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({ videoId, section });
+  expect(await response.text()).toBe("recorte");
 });

@@ -10,12 +10,15 @@ import { getQueueById, type VideoQueueRecord } from "@/lib/video-queue/backend/q
 import { downloadYoutubeVideo } from "@/lib/youtube-import/backend/download-service";
 import { YoutubeImportError } from "@/lib/youtube-import/backend/errors";
 import { fetchYoutubeMetadata } from "@/lib/youtube-import/backend/youtube-api";
-import { YOUTUBE_DOWNLOAD_MAX_MB } from "@/lib/youtube-import/download";
+import { YOUTUBE_DOWNLOAD_MAX_MB, YOUTUBE_DOWNLOAD_MAX_MINUTES, YOUTUBE_SOURCE_MAX_SECONDS, type YoutubeSection } from "@/lib/youtube-import/download";
 import { parseYoutubeUrl } from "@/lib/youtube-import/url";
 import { refreshYoutubeAccess, startYoutubeUpload, transferYoutubeVideo, youtubeOAuthConfig } from "./google";
 import type { YoutubeRadarDashboard } from "../types";
+import { getUploadPause } from "./upload-pause";
 
 const maxBytes = YOUTUBE_DOWNLOAD_MAX_MB * 1024 * 1024;
+const partMaxSeconds = YOUTUBE_DOWNLOAD_MAX_MINUTES * 60;
+const partMinBudgetMs = 195_000;
 const maxLinks = 200;
 const cronGraceMs = 6 * 60_000;
 
@@ -48,22 +51,33 @@ export async function saveYoutubeRadarChannel(userId: string, radarId: string, c
 
 export async function youtubeRadarDashboard(userId: string, radarId: string): Promise<YoutubeRadarDashboard> {
   await requireRadar(userId, radarId);
-  if (!youtubeOAuthConfig()) return { configured: false, channel: null, jobs: [] };
+  if (!youtubeOAuthConfig()) return { configured: false, channel: null, jobs: [], uploadPause: null };
   const db = getDb();
   const [channels, jobs] = await Promise.all([
-    db`select channel_id, channel_title, needs_reconnect, (refresh_token_encrypted = '') as disconnected
-       from youtube_radar_channels where radar_id = ${radarId} and user_id = ${userId}`,
+    db`select c.channel_id, c.channel_title, c.needs_reconnect, (c.refresh_token_encrypted = '') as disconnected,
+              p.retry_at, p.reason
+       from youtube_radar_channels c
+       left join lateral (
+         select retry_at, reason from youtube_radar_upload_pauses
+         where scope_key in ('project', 'channel:' || c.channel_id) and retry_at > now()
+         order by retry_at desc limit 1
+       ) p on true
+       where c.radar_id = ${radarId} and c.user_id = ${userId}`,
     db`select j.* from youtube_radar_jobs j join youtube_radar_channels c using (radar_id)
-       where j.radar_id = ${radarId} and c.user_id = ${userId} order by j.created_at, j.id`,
+       where j.radar_id = ${radarId} and c.user_id = ${userId} order by j.created_at, j.source_video_id, j.part_number`,
   ]);
   const channel = channels[0];
   return {
     configured: true,
     channel: channel ? { id: channel.channel_id, title: channel.channel_title, needsReconnect: channel.needs_reconnect, disconnected: channel.disconnected } : null,
+    uploadPause: channel?.retry_at ? { until: new Date(channel.retry_at).toISOString(), reason: channel.reason } : null,
     jobs: jobs.map((row) => ({
       id: row.id, sourceVideoId: row.source_video_id, title: row.title, caption: row.caption, status: row.status,
       visibility: row.visibility, publishedVisibility: row.published_visibility, publishNow: row.publish_now,
       publishedVideoId: row.published_video_id, error: row.error_message,
+      partNumber: row.part_number, partCount: row.part_count,
+      canSplit: row.status === "FAILED" && row.part_count === 1 && !row.upload_url_encrypted &&
+        /^(Nenhum MP4 disponível|O vídeo excede o limite|A duração do vídeo excede)/.test(row.error_message ?? ""),
     })),
   };
 }
@@ -108,9 +122,12 @@ export async function mutateYoutubeRadar(userId: string, radarId: string, body: 
     return { added: 0, queued: 0 };
   }
   if (body.action === "retry" && typeof body.itemId === "string") {
+    const split = body.splitLongVideo === true;
     await db`
-      update youtube_radar_jobs set status = 'QUEUED', attempts = 0, next_attempt_at = now(), error_message = null
+      update youtube_radar_jobs set status = 'QUEUED', attempts = 0, next_attempt_at = now(), error_message = null,
+        split_long_video = split_long_video or ${split}
       where radar_id = ${radarId} and id::text = ${body.itemId} and status = 'FAILED'
+        and (not ${split} or (part_count = 1 and upload_url_encrypted is null))
     `;
     return { added: 0, queued: 0 };
   }
@@ -132,10 +149,10 @@ export async function mutateYoutubeRadar(userId: string, radarId: string, body: 
       where radar_id = ${radarId} and user_id = ${userId} and channel_id = ${channel.channel_id} and refresh_token_encrypted <> ''
       for update
     )
-    insert into youtube_radar_jobs (radar_id, source_video_id, visibility, made_for_kids, created_at)
-    select connected.radar_id, input.id, ${body.visibility}, ${body.madeForKids}, statement_timestamp() + input.position * interval '1 microsecond'
+    insert into youtube_radar_jobs (radar_id, source_video_id, visibility, made_for_kids, split_long_video, created_at)
+    select connected.radar_id, input.id, ${body.visibility}, ${body.madeForKids}, ${body.splitLongVideo === true}, statement_timestamp() + input.position * interval '1 microsecond'
     from connected cross join unnest(${[...videoIds]}::text[]) with ordinality input(id, position)
-    on conflict (radar_id, source_video_id) do nothing returning id
+    on conflict (radar_id, source_video_id, part_number) do nothing returning id
   `;
   return { added: rows.length, queued: 0 };
 }
@@ -164,6 +181,10 @@ async function claimJob(queue: VideoQueueRecord, slot: Date | null, now: Date) {
         select j.id from youtube_radar_jobs j join youtube_radar_channels c using (radar_id)
         join video_queues q on q.id = j.radar_id
         where j.radar_id = ${queue.id} and not c.needs_reconnect and c.refresh_token_encrypted <> '' and q.status not in ('ARCHIVED', 'PAUSED')
+          and not exists (select 1 from youtube_radar_upload_pauses p where p.scope_key in ('project', 'channel:' || c.channel_id)
+            and p.retry_at > ${now.toISOString()})
+          and not exists (select 1 from youtube_radar_jobs earlier_part where earlier_part.radar_id = j.radar_id
+            and earlier_part.source_video_id = j.source_video_id and earlier_part.part_number < j.part_number and earlier_part.status <> 'PUBLISHED')
           and (j.publish_now or (q.status = 'ACTIVE' and (${Boolean(slot)} or j.status = 'RUNNING' or j.upload_url_encrypted is not null)))
           and (j.status = 'RUNNING' and j.lock_until <= ${now.toISOString()} or (
             j.status = 'QUEUED' and j.next_attempt_at <= ${now.toISOString()}
@@ -171,10 +192,10 @@ async function claimJob(queue: VideoQueueRecord, slot: Date | null, now: Date) {
             and not exists (select 1 from youtube_radar_jobs r where r.radar_id = j.radar_id and r.status = 'RUNNING')
             and (j.publish_now or not ${waitForFirst} or not exists (
               select 1 from youtube_radar_jobs earlier where earlier.radar_id = j.radar_id and earlier.status = 'QUEUED'
-                and (earlier.created_at, earlier.id) < (j.created_at, j.id)
+                and (earlier.created_at, earlier.source_video_id, earlier.part_number) < (j.created_at, j.source_video_id, j.part_number)
             ))
           ))
-        order by (j.status = 'RUNNING') desc, j.publish_now desc, j.created_at, j.id
+        order by (j.status = 'RUNNING') desc, j.publish_now desc, j.created_at, j.source_video_id, j.part_number
         limit 1 for update of j, c skip locked
       )
       update youtube_radar_jobs j set status = 'RUNNING', lock_token = ${token}, lock_until = now() + interval '5 minutes',
@@ -191,8 +212,8 @@ async function claimJob(queue: VideoQueueRecord, slot: Date | null, now: Date) {
   }
 }
 
-async function loadSource(userId: string, videoId: string, signal: AbortSignal) {
-  const response = await downloadYoutubeVideo(userId, videoId, signal);
+async function loadSource(userId: string, videoId: string, signal: AbortSignal, section?: YoutubeSection) {
+  const response = await downloadYoutubeVideo(userId, videoId, signal, section);
   if (!response.ok || !response.body) throw new YoutubeImportError("O baixador não devolveu um MP4 utilizável.", "DOWNLOAD_FAILED", 422);
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -222,7 +243,29 @@ async function loadSource(userId: string, videoId: string, signal: AbortSignal) 
   return { bytes, hash: createHash("sha256").update(bytes).digest("hex") };
 }
 
-async function processYoutubeRadarJob(radarId: string, now: Date, manualOnly = false, timeBudgetMs = 260_000) {
+async function createParts(jobId: string, token: string, duration: number, maxSeconds: number) {
+  if (duration > YOUTUBE_SOURCE_MAX_SECONDS) throw new YoutubeImportError("Este vídeo passa do limite de 12 horas do Radar.", "SOURCE_TOO_LONG", 422);
+  const count = Math.ceil(duration / maxSeconds);
+  const partSeconds = duration - (count - 1) * maxSeconds < 30 ? Math.ceil(duration / count) : maxSeconds;
+  const rows = await getDb()`
+    with first_part as (
+      update youtube_radar_jobs set part_count = ${count}, part_start = 0, part_end = ${partSeconds}
+      where id = ${jobId} and lock_token = ${token} and part_count = 1 and upload_url_encrypted is null
+      returning *
+    ), other_parts as (
+      insert into youtube_radar_jobs (radar_id, source_video_id, visibility, made_for_kids, caption, publish_now, split_long_video,
+        created_at, next_attempt_at, part_number, part_count, part_start, part_end)
+      select radar_id, source_video_id, visibility, made_for_kids, caption, publish_now, true, created_at, next_attempt_at,
+        n, part_count, (n - 1) * ${partSeconds}::int, least(n * ${partSeconds}::int, ${duration}::int)
+      from first_part cross join generate_series(2, ${count}::int) as n
+    )
+    select part_count, part_start, part_end from first_part
+  `;
+  return rows[0] ?? null;
+}
+
+async function processYoutubeRadarJob(radarId: string, clock: () => Date, manualOnly = false, timeBudgetMs = 260_000) {
+  const now = clock();
   const queue = await getQueueById(radarId);
   if (!queue || queue.kind !== "INSTAGRAM_RADAR" || queue.status === "ARCHIVED" || queue.status === "PAUSED") return false;
   const slot = manualOnly ? null : await automaticSlot(queue, now);
@@ -231,6 +274,10 @@ async function processYoutubeRadarJob(radarId: string, now: Date, manualOnly = f
   const { job, token } = claimed;
   const db = getDb();
   const signal = AbortSignal.timeout(timeBudgetMs);
+  const yieldJob = () => db`
+    update youtube_radar_jobs set status = 'QUEUED', next_attempt_at = now(), attempts = greatest(attempts - 1, 0),
+      lock_token = null, lock_until = null where id = ${job.id} and lock_token = ${token}
+  `;
   let hasSession = Boolean(job.upload_url_encrypted);
   try {
     const [connected] = await db`
@@ -242,16 +289,40 @@ async function processYoutubeRadarJob(radarId: string, now: Date, manualOnly = f
     const session = job.upload_url_encrypted ? decryptSecret(job.upload_url_encrypted) : null;
     let outcome = session ? await transferYoutubeVideo({ url: session, token: accessToken, size: job.upload_size, signal }) : { offset: 0 };
     if ("offset" in outcome) {
-      const file = await loadSource(queue.userId, job.source_video_id, signal);
+      const metadata = !session ? await fetchYoutubeMetadata(job.source_video_id, job.split_long_video ? { accessToken } : {}).catch(() => null) : null;
+      const duration = Math.ceil(metadata?.durationSeconds ?? 0);
+      const canPlan = job.split_long_video && job.part_count === 1 && !session;
+      if (canPlan && duration > partMaxSeconds) {
+        const firstPart = await createParts(job.id, token, duration, partMaxSeconds);
+        if (!firstPart) return true;
+        Object.assign(job, firstPart);
+      }
+      const section = job.part_count > 1 ? { start: job.part_start, end: job.part_end } : undefined;
+      if (section && timeBudgetMs < partMinBudgetMs) {
+        await yieldJob();
+        return false;
+      }
+      let file;
+      try {
+        file = await loadSource(queue.userId, job.source_video_id, signal, section);
+      } catch (error) {
+        if (!canPlan || section || !(error instanceof YoutubeImportError) || error.code !== "DOWNLOAD_LIMIT" || duration < 2) throw error;
+        const firstPart = await createParts(job.id, token, duration, Math.ceil(duration / 2));
+        if (!firstPart) return true;
+        await yieldJob();
+        return true;
+      }
       let url = session;
       if (session && (file.bytes.length !== job.upload_size || file.hash !== job.upload_sha256)) {
         throw new YoutubeImportError("O arquivo mudou desde o envio inicial. Confira o YouTube Studio.", "UPLOAD_CHANGED", 409);
       }
       if (!url) {
-        const metadata = await fetchYoutubeMetadata(job.source_video_id).catch(() => null);
-        const title = (metadata?.title ?? `Vídeo ${job.source_video_id}`).replace(/[<>]/g, "").trim().slice(0, 100) || `Vídeo ${job.source_video_id}`;
+        const suffix = job.part_count > 1 ? ` (Parte ${job.part_number}/${job.part_count})` : "";
+        const baseTitle = (metadata?.title ?? `Vídeo ${job.source_video_id}`).replace(/[<>]/g, "").trim() || `Vídeo ${job.source_video_id}`;
+        const title = baseTitle.slice(0, 100 - suffix.length) + suffix;
         const [position] = await db`
-          select count(*)::int as total, count(*) filter (where (j.created_at, j.id) <= (current_job.created_at, current_job.id))::int as number
+          select count(*)::int as total, count(*) filter (where (j.created_at, j.source_video_id, j.part_number)
+            <= (current_job.created_at, current_job.source_video_id, current_job.part_number))::int as number
           from youtube_radar_jobs j join youtube_radar_jobs current_job on current_job.id = ${job.id} and current_job.radar_id = j.radar_id
         `;
         const description = composeRadarCaption({
@@ -281,6 +352,21 @@ async function processYoutubeRadarJob(radarId: string, now: Date, manualOnly = f
     `;
   } catch (error) {
     const failure = error instanceof YoutubeImportError ? error : null;
+    const pause = getUploadPause(failure, job.channel_id, clock());
+    if (pause) {
+      await db`
+        with released as (
+          update youtube_radar_jobs set status = 'QUEUED', next_attempt_at = ${pause.until},
+            attempts = greatest(attempts - 1, 0), lock_token = null, lock_until = null, error_message = null
+          where id = ${job.id} and lock_token = ${token} returning id
+        )
+        insert into youtube_radar_upload_pauses (scope_key, retry_at, reason)
+        select ${pause.scope}, ${pause.until}, ${pause.reason} from released
+        on conflict (scope_key) do update set retry_at = excluded.retry_at, reason = excluded.reason
+        where youtube_radar_upload_pauses.retry_at < excluded.retry_at
+      `;
+      return true;
+    }
     const reconnect = failure?.code === "RECONNECT";
     const retry = reconnect || (job.attempts < 3 && (hasSession ? !["UPLOAD_EXPIRED", "UPLOAD_CHANGED"].includes(failure?.code ?? "") : !failure || failure.httpStatus >= 500));
     if (reconnect) {
@@ -301,9 +387,12 @@ async function processYoutubeRadarJob(radarId: string, now: Date, manualOnly = f
 export async function runYoutubeRadarTick(options: { radarId?: string; budgetMs?: number; now?: () => Date } = {}) {
   if (!youtubeOAuthConfig()) return 0;
   const deadline = Date.now() + (options.budgetMs ?? 265_000);
+  const now = options.now ?? (() => new Date());
   const rows = await getDb()`
     select c.radar_id from youtube_radar_channels c join video_queues q on q.id = c.radar_id
     where not c.needs_reconnect and c.refresh_token_encrypted <> '' and q.status not in ('ARCHIVED', 'PAUSED') and (${options.radarId ?? null}::uuid is null or c.radar_id = ${options.radarId ?? null}::uuid)
+      and not exists (select 1 from youtube_radar_upload_pauses p where p.scope_key in ('project', 'channel:' || c.channel_id)
+        and p.retry_at > ${now().toISOString()})
       and exists (
         select 1 from youtube_radar_jobs j where j.radar_id = c.radar_id and j.status in ('QUEUED', 'RUNNING')
           and (j.publish_now or q.status = 'ACTIVE')
@@ -312,13 +401,12 @@ export async function runYoutubeRadarTick(options: { radarId?: string; budgetMs?
   `;
   let processed = 0;
   let progress = true;
-  const now = options.now ?? (() => new Date());
   while (progress && deadline - Date.now() >= 75_000) {
     progress = false;
     for (const row of rows) {
       const remaining = deadline - Date.now();
       if (remaining < 75_000) break;
-      if (await processYoutubeRadarJob(row.radar_id, now(), Boolean(options.radarId), Math.min(remaining - 5_000, 250_000))) {
+      if (await processYoutubeRadarJob(row.radar_id, now, Boolean(options.radarId), Math.min(remaining - 5_000, 250_000))) {
         processed++;
         progress = true;
       }

@@ -99,12 +99,20 @@ export async function startYoutubeUpload(input: {
 
 async function uploadError(response: Response): Promise<never> {
   const payload = await response.json().catch(() => null);
-  const reason = payload?.error?.errors?.[0]?.reason;
-  if (response.status === 401 || reason === "insufficientPermissions") {
+  const errors = payload?.error?.errors;
+  const reasons = Array.isArray(errors) ? errors.map((error) => error?.reason) : [];
+  if (response.status === 401 || reasons.includes("insufficientPermissions")) {
     throw new YoutubeImportError("Reconecte o canal e permita publicar vídeos.", "RECONNECT", 409);
   }
-  if (response.status === 429 || reason === "quotaExceeded" || reason === "uploadLimitExceeded") {
-    throw new YoutubeImportError("O YouTube atingiu o limite de publicações. Tente mais tarde pelo Radar.", "UPLOAD_QUOTA", 429);
+  const retryAfter = { retryAfter: response.headers.get("Retry-After") };
+  if (reasons.includes("uploadLimitExceeded")) {
+    throw new YoutubeImportError("O canal atingiu o limite diário de envios do YouTube.", "UPLOAD_CHANNEL_LIMIT", 429, retryAfter);
+  }
+  if (reasons.includes("quotaExceeded") || reasons.includes("dailyLimitExceeded")) {
+    throw new YoutubeImportError("A cota diária da API do YouTube foi atingida.", "UPLOAD_PROJECT_QUOTA", 429, retryAfter);
+  }
+  if (response.status === 429 || reasons.includes("rateLimitExceeded") || reasons.includes("userRateLimitExceeded")) {
+    throw new YoutubeImportError("O YouTube limitou temporariamente o ritmo dos envios.", "UPLOAD_RATE_LIMIT", 429, retryAfter);
   }
   if (response.status === 404 || response.status === 410) {
     throw new YoutubeImportError("A sessão de upload expirou. Confira o YouTube Studio antes de reenviar o vídeo.", "UPLOAD_EXPIRED", 409);

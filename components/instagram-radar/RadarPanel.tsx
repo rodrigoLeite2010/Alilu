@@ -309,7 +309,7 @@ export function RadarPanel({ radarId, userId, justCreated = false, isAdmin = fal
 
       {tab === "adicionar" ? <AddLinksSection radarId={radarId} isAdmin={isAdmin} onAdded={load} setMessage={setMessage} /> : null}
 
-      {tab === "youtube" ? <YoutubeRadarTab radarId={radarId} connectionResult={youtubeResult} status={radar.status} requireCaption={radar.missingCaptionPolicy === "REVIEW"} /> : null}
+      {tab === "youtube" ? <YoutubeRadarTab radarId={radarId} connectionResult={youtubeResult} status={radar.status} timezone={tz} requireCaption={radar.missingCaptionPolicy === "REVIEW"} /> : null}
 
       {tab === "configuracoes" ? <SettingsSection data={data} busy={busy} onSave={(body) => patch({ action: "update", ...body }, "Não foi possível salvar.", "Configurações salvas. As publicações futuras foram replanejadas.")} /> : null}
 

@@ -112,6 +112,7 @@ const nextConfig: NextConfig = {
     "**/api/instagram-radars/**/youtube": [
       "./build/youtube-download/yt-dlp",
       "./node_modules/ffmpeg-static/ffmpeg",
+      "./node_modules/ffprobe-static/bin/linux/x64/ffprobe",
     ],
     // Reels no Facebook: ffprobe valida o vídeo (proporção/duração/fps) antes
     // do upload — no agendador e em "Publicar agora"/"Tentar novamente".

@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { promisify } from "node:util";
 import ffmpegPath from "ffmpeg-static";
-import { YOUTUBE_DOWNLOAD_MAX_MB, YOUTUBE_DOWNLOAD_MAX_MINUTES } from "../download";
+import ffprobeStatic from "ffprobe-static";
+import { isYoutubeSection, YOUTUBE_DOWNLOAD_MAX_MB, YOUTUBE_DOWNLOAD_MAX_MINUTES, youtubeSectionHeader, youtubeSectionValue, type YoutubeSection } from "../download";
 import { canonicalYoutubeUrl, isValidYoutubeVideoId } from "../url";
 import { YoutubeImportError } from "./errors";
 
@@ -24,9 +25,12 @@ const progressiveFormats = `${combinedFormat(httpsOnly)}/${combinedFormat()}`;
 const mergeableFormats = [separateFormat(httpsOnly), combinedFormat(httpsOnly), separateFormat(), combinedFormat()].join("/");
 const activeUsers = new Set<string>();
 
-export async function runYoutubeDownload(userId: string, videoId: string, signal: AbortSignal): Promise<Response> {
+export async function runYoutubeDownload(userId: string, videoId: string, signal: AbortSignal, section?: YoutubeSection): Promise<Response> {
   if (!isValidYoutubeVideoId(videoId)) {
     throw new YoutubeImportError("Link do YouTube inválido.", "INVALID_URL", 400);
+  }
+  if (section && (!isYoutubeSection(section) || !ffmpegPath)) {
+    throw new YoutubeImportError("O servidor não pode processar este trecho.", "SECTION_UNAVAILABLE", 503);
   }
   if (activeUsers.has(userId) || activeUsers.size >= 3) {
     throw new YoutubeImportError("Há downloads em andamento. Aguarde e tente novamente.", "DOWNLOAD_BUSY", 429);
@@ -49,24 +53,33 @@ export async function runYoutubeDownload(userId: string, videoId: string, signal
       ? join(process.cwd(), "build", "youtube-download", "yt-dlp")
       : "yt-dlp");
     const output = join(directory, "video.mp4");
+    const sectionSeconds = section ? section.end - section.start : 0;
+    const videoKbps = section ? Math.min(1800, Math.floor((maxBytes * 0.9 * 8) / (1000 * sectionSeconds)) - 96) : 0;
     const args = [
       "--ignore-config", "--no-update", "--no-cache-dir", "--no-playlist", "--quiet", "--no-warnings",
       "--js-runtimes", `node:${process.execPath}`,
       "--socket-timeout", "10", "--retries", "1", "--extractor-retries", "1", "--fragment-retries", "1",
       "--abort-on-unavailable-fragments",
-      "--match-filters", `!is_live & !is_upcoming & duration <= ${YOUTUBE_DOWNLOAD_MAX_MINUTES * 60}`,
+      "--match-filters", section ? "!is_live & !is_upcoming" : `!is_live & !is_upcoming & duration <= ${YOUTUBE_DOWNLOAD_MAX_MINUTES * 60}`,
       "--max-filesize", String(maxBytes),
       "--merge-output-format", "mp4",
       "--output", join(directory, "video.%(ext)s"),
       ...(ffmpegPath ? ["--ffmpeg-location", ffmpegPath] : []),
+      ...(section ? [
+        "--download-sections", `*${section.start}-${section.end}`,
+        "--force-keyframes-at-cuts",
+        "--downloader-args", `ffmpeg_o:-c:v libx264 -preset ultrafast -pix_fmt yuv420p -b:v ${videoKbps}k -maxrate ${videoKbps}k -bufsize ${videoKbps * 2}k -c:a aac -b:a 96k -threads 2`,
+      ] : []),
     ];
-    const deadline = Date.now() + downloadTimeoutMs;
+    const deadline = Date.now() + (section ? 165_000 : downloadTimeoutMs);
     const runDownload = (format: string) => run(binary, [
       ...args, "--format", format, "--", canonicalYoutubeUrl(videoId, "video"),
     ], { signal, timeout: Math.max(1, deadline - Date.now()), maxBuffer: 256 * 1024, windowsHide: true });
 
     try {
-      await runDownload(ffmpegPath ? mergeableFormats : progressiveFormats).catch(async (error) => {
+      const format = section ? `b${videoFormat}[height<=480]${httpsOnly}/bv${videoFormat}[height<=480]${httpsOnly}+ba[ext=m4a]${httpsOnly}` : ffmpegPath ? mergeableFormats : progressiveFormats;
+      await runDownload(format).catch(async (error) => {
+        if (section) throw error;
         if (!ffmpegPath || !/unable to download video data: HTTP Error 403|fragment .+ not found/i.test(error.stderr ?? "")) throw error;
         // A faixa separada pode ser recusada pelo CDN mesmo quando o MP4 combinado está disponível.
         return runDownload(progressiveFormats);
@@ -103,6 +116,15 @@ export async function runYoutubeDownload(userId: string, videoId: string, signal
     if (signal.aborted) {
       throw new YoutubeImportError("Download cancelado.", "DOWNLOAD_CANCELLED", 499);
     }
+    if (section) {
+      const { stdout } = await run(ffprobeStatic.path, ["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", output], {
+        signal, timeout: 10_000, maxBuffer: 8192, windowsHide: true,
+      });
+      const duration = Number(stdout.trim());
+      if (!Number.isFinite(duration) || duration <= 0 || Math.abs(duration - sectionSeconds) > 2) {
+        throw new YoutubeImportError("O servidor devolveu um trecho incompleto. Confira se o vídeo de origem mudou.", "SECTION_INCOMPLETE", 422);
+      }
+    }
     const stream = createReadStream(output, { signal });
     stream.once("close", () => void cleanup());
     return new Response(Readable.toWeb(stream, { strategy: { highWaterMark: 1 } }) as ReadableStream<Uint8Array>, {
@@ -110,6 +132,7 @@ export async function runYoutubeDownload(userId: string, videoId: string, signal
         "Content-Type": "video/mp4",
         "Content-Disposition": `attachment; filename="youtube-${videoId}.mp4"`,
         "Cache-Control": "private, no-store",
+        ...(section ? { [youtubeSectionHeader]: youtubeSectionValue(section) } : {}),
       },
     });
   } catch (error) {

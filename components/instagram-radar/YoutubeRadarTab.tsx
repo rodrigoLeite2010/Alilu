@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { formatInTimeZone } from "@/lib/instagram/schedule-time";
 import type { VideoQueueStatus } from "@/lib/video-queue/types";
 import type { YoutubeRadarDashboard, YoutubeVisibility } from "@/lib/youtube-radar/types";
 
@@ -23,8 +24,8 @@ async function fetchDashboard(endpoint: string): Promise<YoutubeRadarDashboard |
   }
 }
 
-export function YoutubeRadarTab({ radarId, connectionResult, status, requireCaption }: {
-  radarId: string; connectionResult?: string; status: VideoQueueStatus; requireCaption: boolean;
+export function YoutubeRadarTab({ radarId, connectionResult, status, timezone, requireCaption }: {
+  radarId: string; connectionResult?: string; status: VideoQueueStatus; timezone: string; requireCaption: boolean;
 }) {
   const endpoint = `/api/instagram-radars/${radarId}/youtube`;
   const [data, setData] = useState<YoutubeRadarDashboard | null>(null);
@@ -32,6 +33,7 @@ export function YoutubeRadarTab({ radarId, connectionResult, status, requireCapt
   const [loadError, setLoadError] = useState("");
   const [links, setLinks] = useState("");
   const [authorized, setAuthorized] = useState(false);
+  const [splitLongVideo, setSplitLongVideo] = useState(true);
   const [visibility, setVisibility] = useState<YoutubeVisibility>("private");
   const [audience, setAudience] = useState("");
   const [busy, setBusy] = useState(false);
@@ -71,7 +73,7 @@ export function YoutubeRadarTab({ radarId, connectionResult, status, requireCapt
         setLinks("");
         setAuthorized(false);
       } else if (body.action === "publish_all") {
-        setMessage(result.queued ? `${result.queued} vídeo(s) na fila para envio imediato. Acompanhe o progresso abaixo.` : "Nenhum vídeo elegível para enviar agora.");
+        setMessage(result.queued ? `${result.queued} vídeo(s) com prioridade na fila do YouTube.` : "Nenhum vídeo elegível para enviar agora.");
       } else if (body.action === "disconnect") {
         setMessage("YouTube desconectado.");
       } else {
@@ -113,10 +115,15 @@ export function YoutubeRadarTab({ radarId, connectionResult, status, requireCapt
         )}
       </div>
       {(message || loadError) && <p role="status" className="rounded-md bg-zinc-100 p-3 text-sm">{loadError || message}</p>}
+      {connected && data.uploadPause && (
+        <p role="status" className="rounded-md bg-amber-50 p-3 text-sm text-amber-950">
+          {data.uploadPause.reason} Os vídeos aguardam na fila. Nova tentativa a partir de {formatInTimeZone(data.uploadPause.until, timezone)}.
+        </p>
+      )}
       {connected && !archived && (
         <form className="space-y-3 rounded-md border border-zinc-200 p-4" onSubmit={(event) => {
           event.preventDefault();
-          if (!busy && authorized && audience) void change({ action: "add", links, authorized, visibility, madeForKids: audience === "kids" });
+          if (!busy && authorized && audience) void change({ action: "add", links, authorized, visibility, madeForKids: audience === "kids", splitLongVideo });
         }}>
           <label className="block text-sm font-medium">
             Links de vídeos ou Shorts do YouTube
@@ -139,6 +146,10 @@ export function YoutubeRadarTab({ radarId, connectionResult, status, requireCapt
             </label>
           </div>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={authorized} onChange={(event) => setAuthorized(event.target.checked)} />Tenho autorização para baixar e publicar estes vídeos.</label>
+          <label className="flex items-start gap-2 text-sm">
+            <input className="mt-1" type="checkbox" checked={splitLongVideo} onChange={(event) => setSplitLongVideo(event.target.checked)} />
+            Dividir vídeos acima do limite do Radar em partes de até 30 minutos e 100 MB
+          </label>
           <p className="text-sm text-zinc-600">{status === "ACTIVE" ? "A fila segue a programação e as regras de legenda do Radar." : status === "PAUSED" ? "Retome o Radar para publicar." : "Ative o Radar para publicar pela programação."}</p>
           <Button type="submit" disabled={busy || !links.trim() || !authorized || !audience}>Adicionar à fila</Button>
         </form>
@@ -146,10 +157,11 @@ export function YoutubeRadarTab({ radarId, connectionResult, status, requireCapt
       {connected && !archived && (
         <div className="space-y-1">
           <Button type="button" variant="secondary" disabled={busy || !eligible || channel.needsReconnect || status === "PAUSED"} onClick={() => {
-            if (window.confirm(`Enviar ${eligible} vídeo(s) para o canal “${channel.title}” agora, fora da programação?`)) {
+            const when = data.uploadPause ? "quando o YouTube liberar a fila" : "agora";
+            if (window.confirm(`Enviar ${eligible} vídeo(s) para o canal “${channel.title}” ${when}, fora da programação?`)) {
               void change({ action: "publish_all", confirmed: true });
             }
-          }}>Publicar todos agora</Button>
+          }}>{data.uploadPause ? "Priorizar envios na fila" : "Publicar todos agora"}</Button>
           {requireCaption && <p className="text-sm text-zinc-600">Vídeos sem legenda revisada aguardam edição.</p>}
         </div>
       )}
@@ -160,12 +172,18 @@ export function YoutubeRadarTab({ radarId, connectionResult, status, requireCapt
               <a href={`https://www.youtube.com/watch?v=${job.sourceVideoId}`} target="_blank" rel="noreferrer" className="text-teal-800 underline">{job.title ?? job.sourceVideoId}</a>
             </p>
             <p className="text-zinc-700">
-              {job.status === "PUBLISHED" ? "Enviado ao YouTube" : job.status === "RUNNING" ? "Enviando…" : job.status === "FAILED" ? "Falha" : job.publishNow ? "Na fila de envio imediato" : "Na fila da programação"}
+              {job.partCount > 1 && `Parte ${job.partNumber} de ${job.partCount} · `}
+              {job.status === "PUBLISHED" ? "Enviado ao YouTube" : job.status === "RUNNING" ? "Enviando…" : job.status === "FAILED" ? "Falha" : data.uploadPause ? "Aguardando liberação do YouTube" : job.publishNow ? "Na fila de envio imediato" : "Na fila da programação"}
               {" · "}{visibilityLabels[job.publishedVisibility ?? job.visibility]}
             </p>
             {job.error && <p className="text-red-800">{job.error}</p>}
             {job.publishedVideoId && <a href={`https://studio.youtube.com/video/${job.publishedVideoId}/edit`} target="_blank" rel="noreferrer" className="text-teal-800 underline">Ver no YouTube Studio</a>}
             {connected && !archived && job.status === "FAILED" && <Button type="button" variant="secondary" disabled={busy} onClick={() => void change({ action: "retry", itemId: job.id })}>Reprocessar</Button>}
+            {connected && !archived && job.canSplit && <Button type="button" variant="secondary" disabled={busy} onClick={() => {
+              if (window.confirm("Dividir este vídeo em partes e devolver à fila do YouTube? Cada parte será uma publicação separada.")) {
+                void change({ action: "retry", itemId: job.id, splitLongVideo: true });
+              }
+            }}>Dividir e reprocessar</Button>}
             {connected && !archived && job.status === "QUEUED" && (
               <details>
                 <summary className="cursor-pointer font-medium">{job.caption ? "Editar legenda" : "Adicionar legenda"}</summary>

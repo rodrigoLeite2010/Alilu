@@ -150,6 +150,9 @@ atualizado no PATH ou em `YOUTUBE_DOWNLOAD_BIN`.
    aguarde até 160 segundos pela resposta. Use o mesmo segredo e o endereço
    HTTPS completo em `YOUTUBE_DOWNLOAD_WORKER_TOKEN` e
    `YOUTUBE_DOWNLOAD_WORKER_URL` no projeto Alilu. Faça um novo deploy.
+3. Para habilitar os recortes do Radar, atualize o código do servidor
+   dedicado, garanta FFmpeg e FFprobe instalados pelo projeto e reinicie
+   o processo. O proxy precisa permitir até 190 segundos para os recortes.
 
 ## Como adicionar uma nova ferramenta
 
