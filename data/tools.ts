@@ -60,6 +60,18 @@ export interface Tool {
 }
 
 export const tools: Tool[] = [
+  {
+    id: "analisar-csv",
+    name: "Analisar CSV e Gerar Gráficos",
+    shortName: "Analisar CSV",
+    slug: "analisar-csv",
+    category: "dados",
+    description: "Visualize, filtre e transforme CSV em gráfico de barras. Exporte as linhas filtradas no navegador.",
+    keywords: ["csv", "filtro csv", "planilha para gráfico", "gráfico de barras", "csv ponto e vírgula"],
+    icon: "file-text",
+    relatedTools: [],
+    status: "ativo",
+  },
   // IMAGENS
   {
     id: "redimensionar-imagem",
@@ -551,6 +563,18 @@ export const tools: Tool[] = [
     keywords: ["recibo", "gerador de recibo", "comprovante de pagamento"],
     icon: "receipt",
     relatedTools: ["gerador-orcamento", "custo-funcionario"],
+    status: "ativo",
+  },
+  {
+    id: "gerador-cobranca",
+    name: "Gerador de Cobrança Comercial em PDF",
+    shortName: "Gerar cobrança",
+    slug: "gerador-cobranca",
+    category: "empresa",
+    description: "Monte uma cobrança comercial com itens, total em reais, vencimento e instruções de pagamento em PDF.",
+    keywords: ["gerador de cobrança", "fatura comercial", "cobrança pdf", "pix", "vencimento"],
+    icon: "file-text",
+    relatedTools: ["gerador-orcamento", "gerador-recibo"],
     status: "ativo",
   },
   {

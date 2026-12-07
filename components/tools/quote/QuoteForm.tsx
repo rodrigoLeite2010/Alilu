@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { centsDigitsToAmount, formatCurrencyBRL } from "@/lib/formatters/currency";
 import { parseLocaleNumberBRL } from "@/lib/validators/number";
 import { isNonEmptyString } from "@/lib/validators/number";
+import { chargeTotalCents } from "@/lib/quote/charge-pdf";
 import type { QuoteInput, QuoteItem } from "@/lib/quote/build-quote";
 
 interface DraftItem {
@@ -29,7 +30,7 @@ function todayISODate(): string {
 }
 
 type FieldErrors = Partial<
-  Record<"issuerName" | "clientName" | "date" | "items", string>
+  Record<"issuerName" | "clientName" | "date" | "validUntil" | "paymentDetails" | "items", string>
 >;
 
 /**
@@ -38,14 +39,14 @@ type FieldErrors = Partial<
  * é enviado, salvo em cookies/localStorage/sessionStorage ou registrado em
  * log (PROMPT MESTRE, "Gerador de Orçamento").
  */
-export function QuoteForm({ onGenerate }: { onGenerate: (input: QuoteInput) => void }) {
+export function QuoteForm({ onGenerate, charge = false }: { onGenerate: (input: QuoteInput) => void; charge?: boolean }) {
   const [issuerName, setIssuerName] = useState("");
   const [issuerDocument, setIssuerDocument] = useState("");
   const [issuerContact, setIssuerContact] = useState("");
   const [clientName, setClientName] = useState("");
   const [clientDocument, setClientDocument] = useState("");
-  const [validUntil, setValidUntil] = useState("");
   const [notes, setNotes] = useState("");
+  const [paymentDetails, setPaymentDetails] = useState("");
   const [items, setItems] = useState<DraftItem[]>([emptyItem()]);
   const [errors, setErrors] = useState<FieldErrors>({});
 
@@ -76,18 +77,24 @@ export function QuoteForm({ onGenerate }: { onGenerate: (input: QuoteInput) => v
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    const date = String(new FormData(event.currentTarget).get("date") ?? "");
+    const formData = new FormData(event.currentTarget);
+    const date = String(formData.get("date") ?? "");
+    const validUntil = String(formData.get("validUntil") ?? "");
 
     const nextErrors: FieldErrors = {};
+    if (charge) {
+      if (!validUntil || validUntil < date) nextErrors.validUntil = "Informe um vencimento igual ou posterior à emissão.";
+      if (!paymentDetails.trim()) nextErrors.paymentDetails = "Informe os dados para pagamento.";
+    }
 
     if (!isNonEmptyString(issuerName)) {
-      nextErrors.issuerName = "Informe quem está emitindo o orçamento.";
+      nextErrors.issuerName = charge ? "Informe quem está emitindo a cobrança." : "Informe quem está emitindo o orçamento.";
     }
     if (!isNonEmptyString(clientName)) {
       nextErrors.clientName = "Informe o nome do cliente.";
     }
     if (!isNonEmptyString(date)) {
-      nextErrors.date = "Informe a data do orçamento.";
+      nextErrors.date = charge ? "Informe a data de emissão." : "Informe a data do orçamento.";
     }
 
     const parsedItems: QuoteItem[] = items
@@ -107,6 +114,11 @@ export function QuoteForm({ onGenerate }: { onGenerate: (input: QuoteInput) => v
       nextErrors.items = "Informe um valor unitário maior que zero para cada item adicionado.";
     }
 
+    if (charge && !nextErrors.items) {
+      const totalCents = chargeTotalCents(parsedItems);
+      if (!Number.isSafeInteger(totalCents) || totalCents <= 0) nextErrors.items = "Informe um total válido de pelo menos R$ 0,01.";
+    }
+
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) {
       return;
@@ -120,6 +132,7 @@ export function QuoteForm({ onGenerate }: { onGenerate: (input: QuoteInput) => v
       clientDocument: clientDocument.trim() || undefined,
       date,
       validUntil: validUntil || undefined,
+      ...(charge && { paymentDetails: paymentDetails.trim() }),
       items: parsedItems,
       notes: notes.trim() || undefined,
     });
@@ -129,7 +142,7 @@ export function QuoteForm({ onGenerate }: { onGenerate: (input: QuoteInput) => v
     <form onSubmit={handleSubmit} noValidate className="space-y-8">
       <p className="rounded-lg bg-zinc-50 p-3 text-sm text-zinc-600">
         <strong className="font-medium text-zinc-700">Privacidade:</strong> os
-        dados deste orçamento são processados somente no seu dispositivo e não são armazenados
+        dados {charge ? "desta cobrança" : "deste orçamento"} são processados somente no seu dispositivo e não são armazenados
         pela Alilu.
       </p>
 
@@ -189,12 +202,12 @@ export function QuoteForm({ onGenerate }: { onGenerate: (input: QuoteInput) => v
 
       <fieldset className="space-y-5">
         <legend className="text-sm font-semibold text-zinc-900">
-          Data e validade
+          {charge ? "Emissão e vencimento" : "Data e validade"}
         </legend>
         <TextField
           id="quote-date"
           name="date"
-          label="Data do orçamento"
+          label={charge ? "Data de emissão" : "Data do orçamento"}
           type="date"
           defaultValue={todayISODate()}
           onChange={() => clearError("date")}
@@ -202,11 +215,12 @@ export function QuoteForm({ onGenerate }: { onGenerate: (input: QuoteInput) => v
         />
         <TextField
           id="quote-valid-until"
-          label="Válido até"
-          hint="Opcional"
+          name="validUntil"
+          label={charge ? "Vencimento" : "Válido até"}
+          hint={charge ? undefined : "Opcional"}
+          error={errors.validUntil}
           type="date"
-          value={validUntil}
-          onChange={(event) => setValidUntil(event.target.value)}
+          onChange={() => clearError("validUntil")}
         />
       </fieldset>
 
@@ -272,6 +286,12 @@ export function QuoteForm({ onGenerate }: { onGenerate: (input: QuoteInput) => v
         </Button>
       </fieldset>
 
+      {charge && (
+        <TextareaField id="charge-payment" label="Dados para pagamento" hint="Informe a chave Pix, dados bancários ou instruções de pagamento."
+          maxLength={500} value={paymentDetails} error={errors.paymentDetails}
+          onChange={(event) => { setPaymentDetails(event.target.value); clearError("paymentDetails"); }} />
+      )}
+
       <TextareaField
         id="quote-notes"
         label="Observações"
@@ -282,7 +302,7 @@ export function QuoteForm({ onGenerate }: { onGenerate: (input: QuoteInput) => v
       />
 
       <Button type="submit" className="w-full sm:w-auto">
-        Gerar orçamento
+        {charge ? "Gerar cobrança" : "Gerar orçamento"}
       </Button>
     </form>
   );

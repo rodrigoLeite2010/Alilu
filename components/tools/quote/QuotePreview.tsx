@@ -7,14 +7,14 @@ import type { QuoteView } from "@/lib/quote/build-quote";
  * restante do site, por representar um documento a ser impresso em papel
  * branco A4.
  */
-export function QuotePreview({ quote }: { quote: QuoteView }) {
+export function QuotePreview({ quote, paymentDetails }: { quote: QuoteView; paymentDetails?: string }) {
   return (
     <div
       id="quote-preview"
       className="mx-auto max-w-2xl rounded-xl border border-zinc-300 bg-white p-6 text-zinc-900 shadow-sm sm:p-8 print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none"
     >
       <p className="text-center text-sm font-semibold tracking-[0.3em] text-zinc-500">
-        ORÇAMENTO
+        {paymentDetails ? "COBRANÇA COMERCIAL" : "ORÇAMENTO"}
       </p>
 
       <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -39,7 +39,7 @@ export function QuotePreview({ quote }: { quote: QuoteView }) {
 
       <div className="mt-4 flex flex-wrap gap-x-6 gap-y-1 text-xs text-zinc-600">
         <span>Data: {quote.dateLine}</span>
-        {quote.validUntilLine ? <span>Válido até: {quote.validUntilLine}</span> : null}
+        {quote.validUntilLine ? <span>{paymentDetails ? "Vencimento" : "Válido até"}: {quote.validUntilLine}</span> : null}
       </div>
 
       <div className="mt-6 overflow-x-auto print:overflow-visible">
@@ -74,6 +74,13 @@ export function QuotePreview({ quote }: { quote: QuoteView }) {
         </div>
       </div>
 
+      {paymentDetails && (
+        <div className="mt-6 space-y-2 border-t border-zinc-200 pt-4 text-sm">
+          <p className="font-semibold">Dados para pagamento</p>
+          <p className="whitespace-pre-wrap break-all">{paymentDetails}</p>
+          <p className="text-xs text-zinc-500">Documento comercial para cobrança. Sem valor fiscal.</p>
+        </div>
+      )}
       {quote.notes ? (
         <p className="mt-8 border-t border-dashed border-zinc-200 pt-3 text-xs text-zinc-500">
           Observações: {quote.notes}

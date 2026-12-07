@@ -980,6 +980,14 @@ export const toolContent: Record<
     ],
   },
 
+  "analisar-csv": {
+    contentSections: [{ title: "Como analisar um CSV", body: "Abra o arquivo, filtre as linhas e escolha uma coluna para agrupar e outra para somar. O gráfico usa os dados filtrados, assim como o CSV que você baixa." }],
+    faq: [{ question: "O separador brasileiro funciona?", answer: "Sim. Use ponto e vírgula no CSV e escreva valores como 1.234,56. Também há suporte a vírgula e tabulação como separadores de colunas." }],
+  },
+  "gerador-cobranca": {
+    contentSections: [{ title: "Como montar a cobrança", body: "Preencha os dados do emitente e do cliente, descreva os itens, escolha o vencimento e informe como receber. Revise o total e baixe o PDF." }],
+    faq: [{ question: "O PDF é um documento fiscal?", answer: "A ferramenta gera um documento comercial para solicitar pagamento. A emissão de nota fiscal segue o processo fiscal aplicável ao emitente." }],
+  },
   "organizar-pdf": {
     contentSections: [{ title: "Como organizar as páginas", body: "Abra um PDF de até 50 páginas. Arraste os cartões ou use as setas para mudar a ordem. Confira as rotações e baixe o documento organizado." }],
     faq: [{ question: "O PDF é enviado para algum servidor?", answer: "A leitura, as miniaturas e o novo PDF são gerados no seu dispositivo." }],

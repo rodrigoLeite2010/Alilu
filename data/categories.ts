@@ -12,6 +12,7 @@ export type CategoryId =
   | "outros"
   | "pdf"
   | "imagens"
+  | "dados"
   | "geradores"
   | "validadores"
   | "funcoes-string"
@@ -70,6 +71,12 @@ export const categories: Category[] = [
     name: "Imagens",
     description: "Redimensione, comprima e converta imagens JPG, PNG e WebP no navegador.",
     icon: "image",
+  },
+  {
+    id: "dados",
+    name: "Dados",
+    description: "Abra, filtre, visualize e exporte dados no navegador.",
+    icon: "file-text",
   },
   {
     // Antiga categoria "Devs" (id "devs"): renomeada para "Geradores" para

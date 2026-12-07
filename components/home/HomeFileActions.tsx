@@ -9,10 +9,18 @@ import { getToolsByIds } from "@/data/tools";
 import { detectImageFormat, IMAGE_ACCEPT, MAX_IMAGE_BYTES } from "@/lib/client/image-file";
 import { forwardToolFile } from "@/lib/client/tool-file-handoff";
 import { hasPdfHeader, MAX_PDF_FILE_SIZE_BYTES } from "@/lib/pdf/merge-pdfs";
+import { MAX_CSV_BYTES } from "@/lib/data-tools/csv";
 
 const actions = {
   pdf: getToolsByIds(["organizar-pdf", "comprimir-pdf", "dividir-pdf", "editar-pdf"]),
   image: getToolsByIds(["redimensionar-imagem", "comprimir-imagem", "converter-imagem"]),
+  csv: getToolsByIds(["analisar-csv"]),
+};
+
+const fileLimits = {
+  pdf: { bytes: MAX_PDF_FILE_SIZE_BYTES, message: "O PDF excede o limite de 50 MB." },
+  image: { bytes: MAX_IMAGE_BYTES, message: "A imagem excede o limite de 20 MB." },
+  csv: { bytes: MAX_CSV_BYTES, message: "O CSV excede o limite de 10 MB." },
 };
 
 export function HomeFileActions({ mobile = false }: { mobile?: boolean }) {
@@ -32,14 +40,17 @@ export function HomeFileActions({ mobile = false }: { mobile?: boolean }) {
     const [file] = files;
     setMessage("Verificando o arquivo…");
     try {
-      const kind = await hasPdfHeader(file) ? "pdf" : await detectImageFormat(file) ? "image" : null;
+      const isCsv = file.name.toLowerCase().endsWith(".csv") || file.type === "text/csv";
+      const isPdf = await hasPdfHeader(file);
+      const imageFormat = isPdf ? null : await detectImageFormat(file);
+      const kind = isPdf ? "pdf" : imageFormat ? "image" : isCsv ? "csv" : null;
       if (currentRequest !== request.current) return;
       if (!kind) {
-        setMessage("Formato não reconhecido. Escolha um PDF ou uma imagem JPG, PNG ou WebP.");
+        setMessage("Formato não reconhecido. Escolha um PDF, CSV ou uma imagem JPG, PNG ou WebP.");
         return;
       }
-      if (file.size > (kind === "image" ? MAX_IMAGE_BYTES : MAX_PDF_FILE_SIZE_BYTES)) {
-        setMessage(kind === "image" ? "A imagem excede o limite de 20 MB." : "O PDF excede o limite de 50 MB.");
+      if (file.size > fileLimits[kind].bytes) {
+        setMessage(fileLimits[kind].message);
         return;
       }
 
@@ -71,9 +82,9 @@ export function HomeFileActions({ mobile = false }: { mobile?: boolean }) {
       <FileUploadDropzone
         inputId={id}
         title="Comece com um arquivo"
-        description={mobile ? "Escolha um PDF ou uma imagem para ver o que você pode fazer." : "Arraste ou cole um PDF ou uma imagem para ver as ferramentas compatíveis."}
-        limitDescription="PDF, JPG, PNG e WebP. Processamento no navegador."
-        accept={`application/pdf,.pdf,${IMAGE_ACCEPT}`}
+        description={mobile ? "Escolha um arquivo para ver o que você pode fazer." : "Arraste ou cole um arquivo para ver as ferramentas compatíveis."}
+        limitDescription="PDF, CSV, JPG, PNG e WebP. Processamento no navegador."
+        accept={`application/pdf,.pdf,text/csv,.csv,${IMAGE_ACCEPT}`}
         buttonLabel={selection ? "Escolher outro arquivo" : "Abrir arquivo"}
         onFilesSelected={selectFiles}
       />

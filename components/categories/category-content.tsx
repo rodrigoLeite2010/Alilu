@@ -21,6 +21,10 @@ export const categoryContent: Record<
   CategoryId,
   { intro: string; highlights: CategoryHighlight[] }
 > = {
+  dados: {
+    intro: "Abra um arquivo estruturado para explorar os dados e baixar o resultado diretamente no navegador.",
+    highlights: [{ toolId: "analisar-csv", reason: "Filtre linhas e compare totais por grupo no gráfico." }],
+  },
   imagens: {
     intro: "Ajuste as dimensões de uma foto, compare o tamanho após a compressão ou escolha outro formato para compartilhar. Abra imagens JPG, PNG ou WebP e baixe o resultado direto no navegador.",
     highlights: [

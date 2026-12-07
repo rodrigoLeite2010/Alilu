@@ -31,6 +31,7 @@ export interface QuoteInput {
   date: string;
   /** Data de validade da proposta, no formato yyyy-mm-dd (opcional). */
   validUntil?: string;
+  paymentDetails?: string;
   items: QuoteItem[];
   notes?: string;
 }
