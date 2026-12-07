@@ -21,6 +21,14 @@ export const categoryContent: Record<
   CategoryId,
   { intro: string; highlights: CategoryHighlight[] }
 > = {
+  imagens: {
+    intro: "Ajuste as dimensões de uma foto, compare o tamanho após a compressão ou escolha outro formato para compartilhar. Abra imagens JPG, PNG ou WebP e baixe o resultado direto no navegador.",
+    highlights: [
+      { toolId: "redimensionar-imagem", reason: "Defina a largura e a altura em pixels para encaixar a imagem onde você precisa." },
+      { toolId: "comprimir-imagem", reason: "Compare os tamanhos para escolher a melhor qualidade de exportação." },
+      { toolId: "converter-imagem", reason: "Salve a imagem no formato aceito pelo site ou aplicativo de destino." },
+    ],
+  },
   trabalho: {
     intro:
       "Calculadoras para quem é empregado CLT ou cuida do RH de uma empresa conferir valores antes de bater com o contracheque ou o TRCT: rescisão, salário líquido com os descontos de INSS e IRRF, férias, 13º salário e hora extra. Servem tanto para o trabalhador entender o que deveria receber quanto para o RH validar um cálculo rapidamente, sem depender de planilha.",

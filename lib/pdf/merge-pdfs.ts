@@ -68,7 +68,7 @@ function isPdfHeader(bytes: Uint8Array): boolean {
   return false;
 }
 
-async function hasPdfHeader(file: File): Promise<boolean> {
+export async function hasPdfHeader(file: File): Promise<boolean> {
   const header = await file.slice(0, 1024).arrayBuffer();
   return isPdfHeader(new Uint8Array(header));
 }

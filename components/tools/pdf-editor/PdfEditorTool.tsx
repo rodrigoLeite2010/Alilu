@@ -1,5 +1,7 @@
 "use client";
 
+import { useToolFile } from "@/lib/client/tool-file-handoff";
+
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, Download, LoaderCircle, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import { NumberField } from "@/components/forms/NumberField";
@@ -92,6 +94,8 @@ export function PdfEditorTool() {
       setIsInspecting(false);
     }
   }
+
+  useToolFile("editar-pdf", selectPdf);
 
   function addEdit() {
     if (!selectedPdf || isBusy) return;

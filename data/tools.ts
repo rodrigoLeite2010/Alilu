@@ -60,6 +60,44 @@ export interface Tool {
 }
 
 export const tools: Tool[] = [
+  // IMAGENS
+  {
+    id: "redimensionar-imagem",
+    name: "Redimensionar Imagem",
+    shortName: "Redimensionar imagem",
+    slug: "redimensionar-imagem",
+    category: "imagens",
+    description: "Ajuste a largura e a altura de imagens JPG, PNG e WebP com opção de manter a proporção.",
+    keywords: ["redimensionar imagem", "redimensionar foto", "alterar dimensões", "mudar tamanho em pixels"],
+    icon: "image",
+    relatedTools: ["comprimir-imagem", "converter-imagem"],
+    status: "ativo",
+  },
+  {
+    id: "comprimir-imagem",
+    name: "Comprimir Imagem",
+    shortName: "Comprimir imagem",
+    slug: "comprimir-imagem",
+    category: "imagens",
+    description: "Ajuste a qualidade e compare o tamanho da imagem antes e depois de exportar em JPG ou WebP.",
+    keywords: ["comprimir imagem", "compactar foto", "reduzir tamanho imagem", "otimizar imagem"],
+    icon: "image",
+    relatedTools: ["redimensionar-imagem", "converter-imagem"],
+    status: "ativo",
+  },
+  {
+    id: "converter-imagem",
+    name: "Converter Imagem",
+    shortName: "Converter imagem",
+    slug: "converter-imagem",
+    category: "imagens",
+    description: "Converta imagens entre JPG, PNG e WebP com prévia e download no navegador.",
+    keywords: ["converter imagem", "jpg para png", "png para jpg", "webp para jpg", "imagem para webp"],
+    icon: "image",
+    relatedTools: ["redimensionar-imagem", "comprimir-imagem"],
+    status: "ativo",
+  },
+
   // TRABALHO
   {
     id: "calculadora-rescisao",

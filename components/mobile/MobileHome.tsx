@@ -3,6 +3,7 @@
 import { useCallback, useState } from "react";
 import Link from "next/link";
 import { categories } from "@/data/categories";
+import { HomeFileActions } from "@/components/home/HomeFileActions";
 import { Icon } from "@/components/ui/Icon";
 import { useHeaderAuth } from "@/components/layout/useHeaderAuth";
 import { MobileActionGrid } from "@/components/mobile/MobileActionGrid";
@@ -162,6 +163,8 @@ export function MobileHome() {
         <h1 className="mt-2 text-2xl font-bold tracking-tight text-brand-primary-dark">Ferramentas online para o seu dia a dia</h1>
         <p className="mt-2 text-base text-zinc-700">Organize PDFs, faça cálculos e prepare textos e imagens pelo navegador. As calculadoras e os utilitários públicos são gratuitos; publicação, automação e IA têm condições próprias de acesso.</p>
       </div>
+
+      <HomeFileActions mobile />
 
       {billingNotice ? <MobileBillingAlert notice={billingNotice} /> : null}
 

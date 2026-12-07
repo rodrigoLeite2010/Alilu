@@ -1,6 +1,7 @@
 import { Container } from "@/components/ui/Container";
 import { LinkButton } from "@/components/ui/Button";
 import { HomeSearch } from "@/components/home/HomeSearch";
+import { HomeFileActions } from "@/components/home/HomeFileActions";
 
 /**
  * Primeira dobra da Home: mensagem curta (o que é o Alilu + o que dá para
@@ -11,7 +12,7 @@ import { HomeSearch } from "@/components/home/HomeSearch";
 export function HomeHero() {
   return (
     <section className="border-b border-brand-primary/10 bg-[linear-gradient(180deg,#ffffff_0%,#f2f8f9_100%)]">
-      <Container className="py-16 sm:py-24">
+      <Container className="grid gap-8 py-12 md:grid-cols-2 md:items-start lg:py-16">
         <div className="max-w-2xl">
           <p className="text-sm font-semibold uppercase tracking-wider text-brand-accent-dark">
             Utilitários gratuitos em português
@@ -31,10 +32,11 @@ export function HomeHero() {
               Ver categorias
             </LinkButton>
           </div>
+          <div className="mt-8">
+            <HomeSearch />
+          </div>
         </div>
-        <div className="mt-10">
-          <HomeSearch />
-        </div>
+        <HomeFileActions />
       </Container>
     </section>
   );

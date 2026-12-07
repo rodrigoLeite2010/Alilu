@@ -1,5 +1,7 @@
 "use client";
 
+import { useToolFile } from "@/lib/client/tool-file-handoff";
+
 import { useState } from "react";
 import { CheckCircle2, Download, FileDown, LoaderCircle, ShieldCheck } from "lucide-react";
 import { SelectField } from "@/components/forms/SelectField";
@@ -118,6 +120,8 @@ export function PdfDocumentConverterTool({ mode }: { mode: ConverterMode }) {
       setIsInspecting(false);
     }
   }
+
+  useToolFile(mode === "compress" ? "comprimir-pdf" : undefined, selectPdf);
 
   async function handleConvert() {
     if (!selectedPdf || isBusy) return;
