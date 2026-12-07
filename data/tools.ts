@@ -714,6 +714,18 @@ export const tools: Tool[] = [
     status: "ativo",
   },
   {
+    id: "organizar-pdf",
+    name: "Organizar Páginas de PDF",
+    shortName: "Organizar PDF",
+    slug: "organizar-pdf",
+    category: "pdf",
+    description: "Arraste, gire, exclua ou duplique páginas de um PDF com miniaturas e exportação local.",
+    keywords: ["organizar pdf", "reordenar páginas pdf", "excluir páginas pdf", "duplicar páginas pdf"],
+    icon: "file-pdf",
+    relatedTools: ["dividir-pdf", "girar-pdf", "unir-pdf"],
+    status: "ativo",
+  },
+  {
     id: "dividir-pdf",
     name: "Dividir PDF Online Grátis",
     shortName: "Dividir PDF",

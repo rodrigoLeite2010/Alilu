@@ -11,7 +11,7 @@ import { forwardToolFile } from "@/lib/client/tool-file-handoff";
 import { hasPdfHeader, MAX_PDF_FILE_SIZE_BYTES } from "@/lib/pdf/merge-pdfs";
 
 const actions = {
-  pdf: getToolsByIds(["comprimir-pdf", "dividir-pdf", "editar-pdf"]),
+  pdf: getToolsByIds(["organizar-pdf", "comprimir-pdf", "dividir-pdf", "editar-pdf"]),
   image: getToolsByIds(["redimensionar-imagem", "comprimir-imagem", "converter-imagem"]),
 };
 

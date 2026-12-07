@@ -4,6 +4,7 @@ import { useCallback, useState } from "react";
 import Link from "next/link";
 import { categories } from "@/data/categories";
 import { HomeFileActions } from "@/components/home/HomeFileActions";
+import { SavedTools } from "@/components/tools/SavedTools";
 import { Icon } from "@/components/ui/Icon";
 import { useHeaderAuth } from "@/components/layout/useHeaderAuth";
 import { MobileActionGrid } from "@/components/mobile/MobileActionGrid";
@@ -165,6 +166,7 @@ export function MobileHome() {
       </div>
 
       <HomeFileActions mobile />
+      <SavedTools />
 
       {billingNotice ? <MobileBillingAlert notice={billingNotice} /> : null}
 

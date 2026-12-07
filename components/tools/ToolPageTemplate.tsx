@@ -4,6 +4,7 @@ import { AdSlot } from "@/components/ui/AdSlot";
 import { ComingSoonNotice } from "@/components/tools/ComingSoonNotice";
 import { FaqJsonLd } from "@/components/seo/FaqJsonLd";
 import { ToolGrid } from "@/components/tools/ToolGrid";
+import { FavoriteToolButton } from "@/components/tools/SavedTools";
 import type { Category } from "@/data/categories";
 import { getRelatedTools, type Tool } from "@/data/tools";
 
@@ -106,6 +107,7 @@ export function ToolPageTemplate({
         <p className="mt-2 max-w-2xl text-base text-zinc-600">
           {tool.pageDescription ?? tool.description}
         </p>
+        {tool.status === "ativo" && <div className="mt-4"><FavoriteToolButton toolId={tool.id} /></div>}
       </div>
 
       <div className="mt-6">{children ?? <ComingSoonNotice toolName={tool.name} />}</div>

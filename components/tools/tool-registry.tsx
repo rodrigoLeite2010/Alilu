@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import { ImageTool } from "@/components/tools/image/ImageTool";
+import { PdfOrganizerTool } from "@/components/tools/pdf-organizer/PdfOrganizerTool";
 import { base64ToolComponents } from "@/components/tools/base64/base64-registry";
 import { ReceiptTool } from "@/components/tools/receipt/ReceiptTool";
 import { CompoundInterestTool } from "@/components/tools/compound-interest/CompoundInterestTool";
@@ -208,6 +209,7 @@ export const toolComponents: Record<string, ComponentType> = {
   "redimensionar-imagem": () => <ImageTool toolId="redimensionar-imagem" />,
   "comprimir-imagem": () => <ImageTool toolId="comprimir-imagem" />,
   "converter-imagem": () => <ImageTool toolId="converter-imagem" />,
+  "organizar-pdf": PdfOrganizerTool,
   "dividir-pdf": SplitPdfTool,
   "girar-pdf": RotatePdfTool,
   "jpg-para-pdf": JpgToPdfTool,

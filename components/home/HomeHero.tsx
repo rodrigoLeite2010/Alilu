@@ -2,6 +2,7 @@ import { Container } from "@/components/ui/Container";
 import { LinkButton } from "@/components/ui/Button";
 import { HomeSearch } from "@/components/home/HomeSearch";
 import { HomeFileActions } from "@/components/home/HomeFileActions";
+import { SavedTools } from "@/components/tools/SavedTools";
 
 /**
  * Primeira dobra da Home: mensagem curta (o que é o Alilu + o que dá para
@@ -36,7 +37,10 @@ export function HomeHero() {
             <HomeSearch />
           </div>
         </div>
-        <HomeFileActions />
+        <div className="space-y-5">
+          <HomeFileActions />
+          <SavedTools />
+        </div>
       </Container>
     </section>
   );

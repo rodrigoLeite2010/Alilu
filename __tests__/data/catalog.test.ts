@@ -90,7 +90,7 @@ describe("catálogo de categorias e ferramentas", () => {
   it("mantém as 18 ferramentas PDF publicadas depois da implementação completa", () => {
     const pdfTools = getToolsByCategory("pdf");
 
-    expect(pdfTools).toHaveLength(18);
+    expect(pdfTools).toHaveLength(19);
     expect(pdfTools.every((tool) => tool.status === "ativo")).toBe(true);
     expect(pdfTools.filter((tool) => tool.status === "em-breve")).toHaveLength(0);
   });

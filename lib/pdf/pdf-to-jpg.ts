@@ -8,6 +8,7 @@ export type PdfToJpgFile = {
 
 export type PdfRenderOptions = {
   scale?: number;
+  maxEdge?: number;
 };
 
 export const MAX_PDF_TO_JPG_PAGES = 50;
@@ -108,7 +109,8 @@ export async function renderPdfToJpegs(
         0.5,
         Math.min(DEFAULT_RENDER_SCALE, options.scale ?? DEFAULT_RENDER_SCALE)
       );
-      const scale = Math.min(requestedScale, availableScale);
+      const edgeScale = options.maxEdge ? options.maxEdge / Math.max(baseViewport.width, baseViewport.height) : Infinity;
+      const scale = Math.min(requestedScale, availableScale, edgeScale);
       if (!Number.isFinite(scale) || scale <= 0) {
         throw new PdfMergeError("generation-failed", "O tamanho de uma página deste PDF não é compatível.");
       }

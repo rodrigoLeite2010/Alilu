@@ -980,6 +980,10 @@ export const toolContent: Record<
     ],
   },
 
+  "organizar-pdf": {
+    contentSections: [{ title: "Como organizar as páginas", body: "Abra um PDF de até 50 páginas. Arraste os cartões ou use as setas para mudar a ordem. Confira as rotações e baixe o documento organizado." }],
+    faq: [{ question: "O PDF é enviado para algum servidor?", answer: "A leitura, as miniaturas e o novo PDF são gerados no seu dispositivo." }],
+  },
   "dividir-pdf": {
     contentSections: [
       {
