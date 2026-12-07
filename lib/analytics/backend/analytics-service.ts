@@ -1,6 +1,7 @@
 import "server-only";
 import { ANALYTICS_ENVIRONMENT } from "../posthog-client";
 import { runHogQL } from "./posthog-query";
+import { demandLabels, usageLabels } from "../tool-demand-topics";
 
 /**
  * Números do admin vindos do PostHog (nada é gravado no PostgreSQL).
@@ -36,6 +37,36 @@ async function cached<T>(key: string, ttlMs: number, load: () => Promise<T>, now
 
 export function __clearAnalyticsCacheForTests(): void {
   cache.clear();
+}
+
+export interface ToolSignal {
+  event: "search" | "usage";
+  label: string;
+  count: number;
+}
+
+export async function getToolSignals(): Promise<ToolSignal[]> {
+  return cached("tool-signals", LIST_TTL_MS, async () => {
+    const { results } = await runHogQL(
+      `select event, properties.tool_topic as topic, count() as hits
+       from events
+       where event in ('alilu_tool_search_empty', 'alilu_tool_used')
+         and timestamp >= now() - interval 30 day
+         and ${ENV_FILTER}
+       group by event, topic
+       order by hits desc`,
+      "alilu_tool_signals",
+    );
+
+    const signals: ToolSignal[] = [];
+    for (const [event, topic, count] of results) {
+      const labels = event === "alilu_tool_search_empty" ? demandLabels : event === "alilu_tool_used" ? usageLabels : null;
+      if (typeof topic !== "string" || !labels || !Object.hasOwn(labels, topic)) continue;
+      const label = (labels as Record<string, string>)[topic];
+      signals.push({ event: event === "alilu_tool_search_empty" ? "search" : "usage", label, count: Number(count) });
+    }
+    return signals;
+  });
 }
 
 export interface AnalyticsSummary {

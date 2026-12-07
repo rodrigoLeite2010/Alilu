@@ -6,6 +6,7 @@ import { ArrowLeft, ArrowRight, Copy, GripVertical, RotateCw, Trash2 } from "luc
 import { Button } from "@/components/ui/Button";
 import { FileUploadDropzone } from "@/components/tools/pdf-shared/FileUploadDropzone";
 import { PdfFileSummary } from "@/components/tools/pdf-shared/PdfFileSummary";
+import { trackToolUse } from "@/lib/analytics/tool-demand";
 import { useToolFile } from "@/lib/client/tool-file-handoff";
 import { downloadPdf } from "@/lib/pdf/browser-download";
 import { inspectPdfFile } from "@/lib/pdf/merge-pdfs";
@@ -111,6 +112,7 @@ export function PdfOrganizerTool() {
       if (!mounted.current) return;
       downloadPdf(bytes, `${file.name.replace(/\.pdf$/i, "") || "documento"}-organizado.pdf`);
       setMessage("PDF organizado pronto para download.");
+      void trackToolUse("organizar-pdf");
     } catch {
       if (mounted.current) {
         setError("Não foi possível gerar o PDF organizado.");

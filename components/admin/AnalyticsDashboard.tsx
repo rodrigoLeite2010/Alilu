@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { ToolSignal } from "@/lib/analytics/backend/analytics-service";
 
 interface Summary {
   onlineNow: number;
@@ -60,17 +61,20 @@ export function AnalyticsDashboard() {
   const [summary, setSummary] = useState<ApiResult<Summary> | null>(null);
   const [pages, setPages] = useState<ApiResult<TopPage[]> | null>(null);
   const [recent, setRecent] = useState<ApiResult<RecentVisit[]> | null>(null);
+  const [tools, setTools] = useState<ApiResult<ToolSignal[]> | null>(null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const refresh = useCallback(async () => {
-    const [s, p, r] = await Promise.all([
+    const [s, p, r, t] = await Promise.all([
       load<Summary>("/api/admin/analytics/summary"),
       load<TopPage[]>("/api/admin/analytics/pages"),
       load<RecentVisit[]>("/api/admin/analytics/recent"),
+      load<ToolSignal[]>("/api/admin/analytics/tools"),
     ]);
     setSummary(s);
     setPages(p);
     setRecent(r);
+    setTools(t);
   }, []);
 
   useEffect(() => {
@@ -129,6 +133,30 @@ export function AnalyticsDashboard() {
         Os períodos seguem o fuso do projeto no PostHog e consideram o histórico disponível.
       </p>
       <p className="text-xs text-zinc-500">Atualiza sozinho a cada 60 segundos. Dados do PostHog (cache de até 1 minuto).</p>
+
+      <section className="rounded-lg border border-zinc-200 p-4">
+        <h2 className="text-base font-semibold text-zinc-900">Demanda por ferramentas</h2>
+        <p className="mt-1 text-xs text-zinc-500">Últimos 30 dias. Buscas identificadas apenas por assunto.</p>
+        {tools?.error ? <p role="alert" className="mt-2 text-sm text-amber-800">{tools.error}</p> : (
+          <div className="mt-3 grid gap-4 sm:grid-cols-2">
+            {([["search", "Buscas sem resultado"], ["usage", "Usos concluídos"]] as const).map(([event, title]) => {
+              const items = tools?.data?.filter((signal) => signal.event === event) ?? [];
+              return (
+                <div key={event}>
+                  <h3 className="text-sm font-semibold">{title}</h3>
+                  {items.length ? (
+                    <ol className="divide-y divide-zinc-100 text-sm">
+                      {items.map((item) => <li key={item.label} className="flex justify-between gap-3 py-2">
+                        <span>{item.label}</span><strong>{number.format(item.count)}</strong>
+                      </li>)}
+                    </ol>
+                  ) : <p className="mt-2 text-sm text-zinc-500">{tools ? "Sem dados neste período." : "Carregando…"}</p>}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       <section className="rounded-lg border border-zinc-200 p-4">
         <h2 className="text-base font-semibold text-zinc-900">Páginas mais acessadas hoje</h2>

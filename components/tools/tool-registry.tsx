@@ -2,6 +2,9 @@ import type { ComponentType } from "react";
 import { ImageTool } from "@/components/tools/image/ImageTool";
 import { PdfOrganizerTool } from "@/components/tools/pdf-organizer/PdfOrganizerTool";
 import { CsvTool } from "@/components/tools/csv/CsvTool";
+import { JsonTool, TextCompareTool } from "@/components/tools/data-text/DataTextTools";
+import { ZipTool } from "@/components/tools/zip/ZipTool";
+import { MediaExtractTool } from "@/components/tools/media-extract/MediaExtractTool";
 import { base64ToolComponents } from "@/components/tools/base64/base64-registry";
 import { ReceiptTool } from "@/components/tools/receipt/ReceiptTool";
 import { CompoundInterestTool } from "@/components/tools/compound-interest/CompoundInterestTool";
@@ -210,6 +213,11 @@ export const toolComponents: Record<string, ComponentType> = {
   "redimensionar-imagem": () => <ImageTool toolId="redimensionar-imagem" />,
   "comprimir-imagem": () => <ImageTool toolId="comprimir-imagem" />,
   "converter-imagem": () => <ImageTool toolId="converter-imagem" />,
+  "formatar-json": JsonTool,
+  "comparar-textos": TextCompareTool,
+  "criar-extrair-zip": ZipTool,
+  "extrair-audio-video": () => <MediaExtractTool mode="audio" />,
+  "extrair-quadros-video": () => <MediaExtractTool mode="frame" />,
   "analisar-csv": CsvTool,
   "gerador-cobranca": () => <QuoteTool charge />,
   "organizar-pdf": PdfOrganizerTool,

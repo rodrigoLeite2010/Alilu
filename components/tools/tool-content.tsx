@@ -980,6 +980,26 @@ export const toolContent: Record<
     ],
   },
 
+  "formatar-json": {
+    contentSections: [{ title: "Como trabalhar com JSON", body: "Cole o conteúdo do arquivo e escolha validar, formatar com indentação ou compactar. Baixe o JSON resultante para continuar trabalhando." }],
+    faq: [{ question: "A formatação altera valores numéricos?", answer: "A ferramenta reorganiza os espaços e quebras de linha. A representação original dos números permanece no resultado." }],
+  },
+  "comparar-textos": {
+    contentSections: [{ title: "Como comparar as versões", body: "Cole o texto original e o texto revisado. Use os símbolos de adição e remoção para identificar as mudanças linha por linha." }],
+    faq: [{ question: "Os textos são enviados?", answer: "A comparação acontece no próprio dispositivo." }],
+  },
+  "criar-extrair-zip": {
+    contentSections: [{ title: "Como compactar e abrir arquivos", body: "Escolha Criar ZIP para compactar uma seleção de arquivos ou Extrair ZIP para abrir um pacote e baixar um arquivo de cada vez." }],
+    faq: [{ question: "Posso abrir um ZIP protegido por senha?", answer: "A extração aceita arquivos ZIP sem senha." }],
+  },
+  "extrair-audio-video": {
+    contentSections: [{ title: "Como baixar a faixa de áudio", body: "Selecione um vídeo de até 100 MB com até cinco minutos de áudio, extraia a faixa principal e baixe em WAV." }],
+    faq: [{ question: "O vídeo é enviado a um servidor?", answer: "A extração acontece no navegador, com os codecs disponíveis no seu dispositivo." }],
+  },
+  "extrair-quadros-video": {
+    contentSections: [{ title: "Como salvar um quadro", body: "Abra um vídeo, indique o instante em segundos e extraia o quadro correspondente. Confira a imagem antes de baixar o PNG." }],
+    faq: [{ question: "Posso extrair de um vídeo online?", answer: "A ferramenta abre arquivos MP4, MOV e WebM disponíveis no seu dispositivo." }],
+  },
   "analisar-csv": {
     contentSections: [{ title: "Como analisar um CSV", body: "Abra o arquivo, filtre as linhas e escolha uma coluna para agrupar e outra para somar. O gráfico usa os dados filtrados, assim como o CSV que você baixa." }],
     faq: [{ question: "O separador brasileiro funciona?", answer: "Sim. Use ponto e vírgula no CSV e escreva valores como 1.234,56. Também há suporte a vírgula e tabulação como separadores de colunas." }],

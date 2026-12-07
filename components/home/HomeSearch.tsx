@@ -6,6 +6,7 @@ import { SearchField } from "@/components/forms/SearchField";
 import { Icon } from "@/components/ui/Icon";
 import { normalizeForSearch } from "@/lib/formatters/text";
 import { getSiteSearchIndex } from "@/data/site-search";
+import { useNoToolSearchResult } from "@/lib/analytics/tool-demand";
 
 const MAX_RESULTS = 8;
 
@@ -36,6 +37,7 @@ export function HomeSearch() {
       .slice(0, MAX_RESULTS);
   }, [index, query]);
 
+  useNoToolSearchResult(query, results.length);
   const showResults = query.trim().length > 0;
 
   return (

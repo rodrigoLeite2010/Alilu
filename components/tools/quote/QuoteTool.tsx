@@ -5,6 +5,7 @@ import { QuoteForm } from "@/components/tools/quote/QuoteForm";
 import { QuotePreview } from "@/components/tools/quote/QuotePreview";
 import { QuoteActions } from "@/components/tools/quote/QuoteActions";
 import { Button } from "@/components/ui/Button";
+import { trackToolUse } from "@/lib/analytics/tool-demand";
 import { downloadPdf } from "@/lib/pdf/browser-download";
 import { buildChargePdf, formatChargeTotals } from "@/lib/quote/charge-pdf";
 import { buildQuoteView, type QuoteInput, type QuoteView } from "@/lib/quote/build-quote";
@@ -45,6 +46,7 @@ export function QuoteTool({ charge = false }: { charge?: boolean }) {
     try {
       const bytes = await buildChargePdf({ ...quote, paymentDetails });
       downloadPdf(bytes, "cobranca-comercial.pdf");
+      void trackToolUse("gerador-cobranca");
     } catch {
       setError("Não foi possível gerar o PDF da cobrança.");
     } finally {

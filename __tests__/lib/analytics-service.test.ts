@@ -8,6 +8,7 @@ const service = await import("@/lib/analytics/backend/analytics-service");
 const summaryRoute = await import("@/app/api/admin/analytics/summary/route");
 const pagesRoute = await import("@/app/api/admin/analytics/pages/route");
 const recentRoute = await import("@/app/api/admin/analytics/recent/route");
+const toolsRoute = await import("@/app/api/admin/analytics/tools/route");
 
 const fetchMock = vi.fn();
 const originalFetch = global.fetch;
@@ -88,11 +89,24 @@ describe("analytics (PostHog) — serviço do admin", () => {
 describe("analytics — rotas do admin", () => {
   it("usuário comum / sem login: 403 e o PostHog nem é consultado", async () => {
     getAdminSession.mockResolvedValue(null);
-    for (const route of [summaryRoute, pagesRoute, recentRoute]) {
+    for (const route of [summaryRoute, pagesRoute, recentRoute, toolsRoute]) {
       const response = await route.GET();
       expect(response.status).toBe(403);
     }
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("admin: receives only recognized aggregate tool signals", async () => {
+    fetchMock.mockResolvedValueOnce(ok([
+      ["alilu_tool_search_empty", "json", 14], ["alilu_tool_used", "analisar-csv", 8],
+      ["alilu_tool_search_empty", "nome@exemplo.com", 6],
+    ]));
+    const response = await toolsRoute.GET();
+    expect(response.status).toBe(200);
+    expect((await response.json()).data).toEqual([
+      { event: "search", label: "JSON", count: 14 },
+      { event: "usage", label: "Analisar CSV", count: 8 },
+    ]);
   });
 
   it("admin: recebe os dados", async () => {

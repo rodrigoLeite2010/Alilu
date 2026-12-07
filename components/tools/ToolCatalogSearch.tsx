@@ -5,6 +5,7 @@ import { SearchField } from "@/components/forms/SearchField";
 import { ToolGrid } from "@/components/tools/ToolGrid";
 import { normalizeForSearch } from "@/lib/formatters/text";
 import type { Tool } from "@/data/tools";
+import { useNoToolSearchResult } from "@/lib/analytics/tool-demand";
 
 /**
  * Busca client-side sobre o catálogo de ferramentas. Recebe a lista completa
@@ -29,6 +30,8 @@ export function ToolCatalogSearch({ tools }: { tools: Tool[] }) {
       return haystack.includes(normalizedQuery);
     });
   }, [tools, query]);
+
+  useNoToolSearchResult(query, filteredTools.length);
 
   return (
     <div>

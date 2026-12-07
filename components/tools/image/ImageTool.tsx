@@ -11,6 +11,7 @@ import {
   detectImageFormat, encodeImage, IMAGE_ACCEPT, IMAGE_FORMATS,
   MAX_IMAGE_BYTES, MAX_IMAGE_EDGE, validateImageDimensions, type ImageFormat,
 } from "@/lib/client/image-file";
+import { trackToolUse } from "@/lib/analytics/tool-demand";
 import { useToolFile } from "@/lib/client/tool-file-handoff";
 import { downloadBlob } from "@/lib/pdf/browser-download";
 
@@ -214,7 +215,7 @@ export function ImageTool({ toolId }: { toolId: ImageToolId }) {
                     : "O resultado ficou do mesmo tamanho ou maior. Tente uma qualidade menor ou outro formato."}
                 </p>
               )}
-              <Button type="button" onClick={() => downloadBlob(result.blob, result.fileName)}>Baixar imagem</Button>
+              <Button type="button" onClick={() => { downloadBlob(result.blob, result.fileName); void trackToolUse(toolId); }}>Baixar imagem</Button>
             </div>
           )}
         </>

@@ -5,6 +5,7 @@ import { SelectField } from "@/components/forms/SelectField";
 import { TextField } from "@/components/forms/TextField";
 import { FileUploadDropzone } from "@/components/tools/pdf-shared/FileUploadDropzone";
 import { Button } from "@/components/ui/Button";
+import { trackToolUse } from "@/lib/analytics/tool-demand";
 import { useToolFile } from "@/lib/client/tool-file-handoff";
 import { normalizeForSearch } from "@/lib/formatters/text";
 import { downloadBlob } from "@/lib/pdf/browser-download";
@@ -91,6 +92,7 @@ export function CsvTool() {
   function download() {
     if (!table || !source) return;
     const csv = serializeCsv(table.headers, rows, table.delimiter);
+    void trackToolUse("analisar-csv");
     downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), `${source.name.replace(/\.csv$/i, "")}-filtrado.csv`);
   }
 
