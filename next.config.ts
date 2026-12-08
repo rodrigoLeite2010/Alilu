@@ -127,6 +127,15 @@ const nextConfig: NextConfig = {
     ],
   },
 
+  async rewrites() {
+    return [
+      {
+        source: "/pagina-de-vendas-planilha-guia-financeiro-alilu",
+        destination: "/pagina-de-vendas-planilha-guia-financeiro-alilu.html",
+      },
+    ];
+  },
+
   async redirects() {
     return [
       // A ferramenta "Simulador de Financiamento SAC x Price" já teve o
