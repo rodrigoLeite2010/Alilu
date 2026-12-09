@@ -17,6 +17,7 @@
     "db:migrate": "tsx scripts/db-migrate.ts"
   },
   "dependencies": {
+    "@fal-ai/client": "1.11.0",
     "@napi-rs/canvas": "^1.0.9",
     "@neondatabase/serverless": "^1.1.0",
     "@pdfsmaller/pdf-decrypt": "1.0.1",

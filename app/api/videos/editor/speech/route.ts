@@ -1,3 +1,4 @@
+import { ApiError, createFalClient, ValidationError } from "@fal-ai/client";
 import { auth } from "@/auth";
 import { getDb } from "@/lib/db/client";
 import {
@@ -9,7 +10,7 @@ import {
   type VideoCaption,
 } from "@/lib/videos/editor-speech";
 
-export const maxDuration = 120;
+export const maxDuration = 300;
 
 const wavBytesPerSecond = TRANSCRIPTION_SAMPLE_RATE * 2;
 
@@ -69,7 +70,8 @@ export async function POST(request: Request) {
   if (!form) return Response.json({ error: "Dados da geração inválidos." }, { status: 400 });
 
   let model: string;
-  let input: Record<string, unknown>;
+  let input: Record<string, unknown> | undefined;
+  let speechFile: File | undefined;
   let duration = 0;
   if (action === "transcribe") {
     const file = form.get("audio");
@@ -82,7 +84,7 @@ export async function POST(request: Request) {
       return Response.json({ error: "Não foi possível ler o áudio de um trecho de até 2 minutos." }, { status: 400 });
     }
     model = "fal-ai/wizper";
-    input = { audio_url: `data:audio/wav;base64,${audio.toString("base64")}`, task: "transcribe", language: null, max_segment_len: 5 };
+    speechFile = new File([file], "trecho.wav", { type: "audio/wav" });
   } else {
     const text = form.get("text");
     const voice = form.get("voice");
@@ -94,8 +96,9 @@ export async function POST(request: Request) {
     input = { prompt: text.trim(), voice };
   }
 
-  const timeout = AbortSignal.timeout(105_000);
+  const timeout = AbortSignal.timeout(270_000);
   const signal = AbortSignal.any([request.signal, timeout]);
+  let stage = "quota";
   try {
     const allowed = await getDb()`
       insert into video_editor_speech_limits (user_id) values (${userId})
@@ -110,23 +113,34 @@ export async function POST(request: Request) {
     if (!allowed.length) {
       return Response.json({ error: "Você atingiu o limite de gerações. Tente novamente mais tarde." }, { status: 429 });
     }
-    const response = await fetch(`https://fal.run/${model}`, {
-      method: "POST",
-      headers: {
-        Authorization: `Key ${key}`,
-        "Content-Type": "application/json",
-        "X-Fal-Request-Start-Timeout": "35",
-        "X-Fal-Store-IO": "0",
-      },
-      body: JSON.stringify(input),
-      signal,
+    const fal = createFalClient({
+      credentials: key,
+      fetch: (url, options) => fetch(url, {
+        ...options,
+        signal: options?.signal ? AbortSignal.any([signal, options.signal]) : signal,
+      }),
     });
-    if (!response.ok) throw new Error(`fal.run retornou ${response.status}`);
-    const result = await response.json();
+    if (speechFile) {
+      stage = "upload";
+      const audioUrl = await fal.storage.upload(speechFile, { lifecycle: { expiresIn: 600 } });
+      input = { audio_url: audioUrl, task: "transcribe", language: null, merge_chunks: false };
+    }
+
+    stage = "inference";
+    const { data: result } = await fal.subscribe(model, {
+      input,
+      abortSignal: signal,
+      startTimeout: 180,
+      timeout: 245_000,
+      pollInterval: 2000,
+      storageSettings: { expiresIn: 600 },
+      headers: { "X-Fal-Store-IO": "0" },
+    });
     if (action === "transcribe") {
       return Response.json({ captions: captionsFromChunks(result.chunks, duration) });
     }
 
+    stage = "download";
     const url = new URL(result.audio?.url);
     if (url.protocol !== "https:" || url.port || url.username || url.password
       || !(url.hostname === "fal.media" || url.hostname.endsWith(".fal.media"))) {
@@ -136,9 +150,27 @@ export async function POST(request: Request) {
     if (!audio.ok || !audio.body) throw new Error(`Áudio da narração retornou ${audio.status}`);
     return new Response(audio.body, { headers: { "Content-Type": "audio/wav", "Cache-Control": "no-store" } });
   } catch (error) {
-    if (!request.signal.aborted) console.error("[video-editor-speech]", action, error instanceof Error ? error.message : "Erro desconhecido");
-    return Response.json({
-      error: timeout.aborted ? "A geração demorou demais. Tente novamente." : "Não foi possível concluir a geração. Tente novamente.",
-    }, { status: timeout.aborted ? 504 : 502 });
+    const providerStatus = error instanceof ApiError ? error.status : undefined;
+    if (!request.signal.aborted) {
+      console.error("[video-editor-speech]", {
+        action, stage, providerStatus, requestId: error instanceof ApiError ? error.requestId : undefined,
+        fields: error instanceof ValidationError && Array.isArray(error.body?.detail)
+          ? error.body.detail.map(({ loc, type }) => ({ field: loc?.join("."), type })) : undefined,
+        error: error instanceof Error ? error.name : undefined,
+      });
+    }
+    if (timeout.aborted || providerStatus === 504 || (error instanceof Error && error.message.startsWith("Client timed out"))) {
+      return Response.json({ error: "O serviço demorou para responder. Tente gerar novamente em alguns instantes." }, { status: 504 });
+    }
+    if (stage === "inference" && providerStatus === 422) {
+      const error = action === "transcribe"
+        ? "O serviço recusou o áudio deste trecho. Tente outro trecho do vídeo."
+        : "O serviço recusou o texto da narração. Tente ajustar o texto e gerar novamente.";
+      return Response.json({ error }, { status: 422 });
+    }
+    const message = stage === "upload" ? "Não foi possível enviar o áudio para transcrição. Tente novamente."
+      : stage === "download" ? "A narração foi gerada, mas o áudio não pôde ser carregado. Tente novamente."
+      : "O serviço de legendas e narração está temporariamente indisponível. Tente novamente.";
+    return Response.json({ error: message }, { status: 502 });
   }
 }
