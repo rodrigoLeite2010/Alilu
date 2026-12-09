@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
+import { VideoSpeechControls, type EditorSpeech } from "@/components/videos/VideoSpeechControls";
 import { POST_FONTS } from "@/lib/instagram/fonts";
-import { defaultVideoText, drawVideoText, videoTextPositions, type VideoText } from "@/lib/videos/video-text";
+import { captionAt } from "@/lib/videos/editor-speech";
+import { defaultVideoText, drawVideoText, paintVideoCaption, videoTextPositions, type VideoText } from "@/lib/videos/video-text";
 import {
   editVideo,
   MIN_WATERMARK_SCALE,
@@ -56,6 +58,10 @@ export function VideoEditor() {
   const [logoRatio, setLogoRatio] = useState<number>();
   const [placement, setPlacement] = useState<WatermarkPlacement>("bottom-right");
   const [videoText, setVideoText] = useState<VideoText>(defaultVideoText);
+  const [speech, setSpeech] = useState<EditorSpeech>();
+  const [speechBusy, setSpeechBusy] = useState(false);
+  const [narrationUrl, setNarrationUrl] = useObjectUrl();
+  const [previewTime, setPreviewTime] = useState(0);
   const [start, setStart] = useState("0");
   const [end, setEnd] = useState("");
   const [progress, setProgress] = useState<number>();
@@ -66,6 +72,9 @@ export function VideoEditor() {
   const logo = useRef<HTMLImageElement>(null);
   const logoInput = useRef<HTMLInputElement>(null);
   const textCanvas = useRef<HTMLCanvasElement>(null);
+  const captionCanvas = useRef<HTMLCanvasElement>(null);
+  const narrationPlayer = useRef<HTMLAudioElement>(null);
+  const listenPlayer = useRef<HTMLAudioElement>(null);
   const previewEnd = useRef<number | null>(null);
   const exportJob = useRef<AbortController | null>(null);
   const logoGesture = useRef<LogoGesture | null>(null);
@@ -80,11 +89,29 @@ export function VideoEditor() {
   const startSeconds = Number(start);
   const endSeconds = Number(end);
   const validRange = Boolean(meta && start !== "" && end !== "" && startSeconds >= 0 && startSeconds < endSeconds && endSeconds <= meta.duration);
+  const narration = speech?.kind === "narration" ? speech.audio : undefined;
+  const narrationTooLong = Boolean(narration && validRange && narration.duration > endSeconds - startSeconds);
+  const captions = useMemo(() => {
+    if (!speech) return [];
+    if (speech.kind === "captions") return speech.captions;
+    if (!validRange) return [];
+    return speech.captions.map((caption) => ({
+      ...caption, start: startSeconds + caption.start, end: Math.min(endSeconds, startSeconds + caption.end),
+    })).filter((caption) => caption.start < caption.end);
+  }, [speech, validRange, startSeconds, endSeconds]);
+  const previewCaption = captionAt(captions, previewTime).trim();
   const exporting = progress !== undefined;
   const textScale = meta ? Math.min(1, 4096 / Math.max(meta.width, meta.height)) : 1;
   const overlay = meta && logoRatio ? watermarkRect(meta.width, meta.height, logoRatio, placement) : null;
   const freePlacement = typeof placement !== "string";
   const displayedPlacement = overlay ? { x: overlay.x, y: overlay.y, scale: Math.max(overlay.width, overlay.height) } : null;
+
+  useLayoutEffect(() => {
+    const context = captionCanvas.current?.getContext("2d");
+    if (!context) return;
+    context.clearRect(0, 0, context.canvas.width, context.canvas.height);
+    if (previewCaption) paintVideoCaption(context, previewCaption);
+  }, [meta, previewCaption]);
 
   function clearResult() {
     setResultUrl(undefined);
@@ -100,7 +127,38 @@ export function VideoEditor() {
     setEnd("");
     setVideoError("");
     setVideoText(defaultVideoText);
+    setSpeech(undefined);
+    setSpeechBusy(false);
+    setNarrationUrl(undefined);
+    setPreviewTime(0);
     selectLogo();
+  }
+
+  function applySpeech(next?: EditorSpeech) {
+    clearResult();
+    if (next && next.kind === "captions" && speech?.kind === "captions") {
+      setSpeech(next);
+      return;
+    }
+    video.current?.pause();
+    narrationPlayer.current?.pause();
+    setSpeech(next);
+    setNarrationUrl(next?.kind === "narration" ? URL.createObjectURL(next.blob) : undefined);
+  }
+
+  function syncNarration(element: HTMLVideoElement) {
+    const player = narrationPlayer.current;
+    if (!player || !narration) return;
+    const elapsed = element.currentTime - startSeconds;
+    if (!validRange || element.paused || element.seeking || element.readyState < 3
+      || elapsed < 0 || elapsed >= narration.duration || element.currentTime >= endSeconds) {
+      player.pause();
+      return;
+    }
+    if (player.paused || Math.abs(player.currentTime - elapsed) > 0.25) player.currentTime = elapsed;
+    player.playbackRate = element.playbackRate;
+    player.volume = element.volume;
+    if (player.paused) void player.play().catch(() => undefined);
   }
 
   function updateVideoText(change: Partial<VideoText>) {
@@ -208,16 +266,18 @@ export function VideoEditor() {
   }
 
   async function exportVideo() {
-    if (!file || !validRange || (logoUrl && !logoRatio) || exportJob.current) return;
+    if (!file || !validRange || (logoUrl && !logoRatio) || exportJob.current || speechBusy || narrationTooLong) return;
     const job = new AbortController();
     exportJob.current = job;
     video.current?.pause();
+    listenPlayer.current?.pause();
     clearResult();
     setProgress(0);
 
     try {
       const result = await editVideo({
         file, start: startSeconds, end: endSeconds, logo: logo.current, placement, textOverlay: textCanvas.current, signal: job.signal,
+        captions, narration,
         onProgress: (fraction) => setProgress(Math.round(fraction * 100)),
       });
       job.signal.throwIfAborted();
@@ -249,7 +309,7 @@ export function VideoEditor() {
               className={fileInputClass}
               aria-describedby="editor-video-formats"
             />
-            <p id="editor-video-formats" className="mt-2 text-xs text-zinc-600">MP4, MOV ou WebM. Os arquivos são processados no seu dispositivo.</p>
+            <p id="editor-video-formats" className="mt-2 text-xs text-zinc-600">MP4, MOV ou WebM. O corte e a exportação são feitos no seu dispositivo.</p>
           </div>
 
           {videoError && <p role="alert" className="text-sm text-red-700">{videoError}</p>}
@@ -261,6 +321,7 @@ export function VideoEditor() {
                   ref={video}
                   src={videoUrl}
                   controls
+                  muted={Boolean(narration)}
                   playsInline
                   preload="metadata"
                   aria-label="Prévia do vídeo"
@@ -271,7 +332,20 @@ export function VideoEditor() {
                     clearResult();
                     setVideoError("O navegador não conseguiu abrir este vídeo. Tente um MP4 com vídeo H.264.");
                   }}
-                  onPause={() => { previewEnd.current = null; }}
+                  onPlay={() => listenPlayer.current?.pause()}
+                  onPlaying={(event) => syncNarration(event.currentTarget)}
+                  onWaiting={() => narrationPlayer.current?.pause()}
+                  onPause={() => { previewEnd.current = null; narrationPlayer.current?.pause(); }}
+                  onSeeking={(event) => {
+                    setPreviewTime(event.currentTarget.currentTime);
+                    narrationPlayer.current?.pause();
+                  }}
+                  onSeeked={(event) => syncNarration(event.currentTarget)}
+                  onRateChange={(event) => syncNarration(event.currentTarget)}
+                  onVolumeChange={(event) => {
+                    if (narration && !event.currentTarget.muted) event.currentTarget.muted = true;
+                    syncNarration(event.currentTarget);
+                  }}
                   onTimeUpdate={(event) => {
                     const element = event.currentTarget;
                     if (previewEnd.current !== null && element.currentTime >= previewEnd.current) {
@@ -279,6 +353,8 @@ export function VideoEditor() {
                       previewEnd.current = null;
                       element.pause();
                     }
+                    setPreviewTime(element.currentTime);
+                    syncNarration(element);
                   }}
                 />
                 {logoUrl && !logoError && (
@@ -342,6 +418,17 @@ export function VideoEditor() {
                     className="pointer-events-none absolute inset-0 size-full"
                   />
                 )}
+                {meta && previewCaption && (
+                  <canvas
+                    ref={captionCanvas}
+                    width={Math.max(1, Math.round(meta.width * textScale))}
+                    height={Math.max(1, Math.round(meta.height * textScale))}
+                    role="img"
+                    aria-label={previewCaption}
+                    className="pointer-events-none absolute inset-0 size-full"
+                  />
+                )}
+                {narrationUrl && <audio key={narrationUrl} ref={narrationPlayer} src={narrationUrl} preload="auto" hidden />}
               </div>
             </div>
           ) : (
@@ -359,12 +446,12 @@ export function VideoEditor() {
               <label className="space-y-1 text-sm text-zinc-700">
                 <span>Início (s)</span>
                 <input type="number" min="0" max={meta?.duration} step="any" required value={start} disabled={!meta} className={controlClass}
-                  onChange={(event) => { clearResult(); setStart(event.target.value); }} />
+                  onChange={(event) => { video.current?.pause(); clearResult(); setStart(event.target.value); }} />
               </label>
               <label className="space-y-1 text-sm text-zinc-700">
                 <span>Fim (s)</span>
                 <input type="number" min="0" max={meta?.duration} step="any" required value={end} disabled={!meta} className={controlClass}
-                  onChange={(event) => { clearResult(); setEnd(event.target.value); }} />
+                  onChange={(event) => { video.current?.pause(); clearResult(); setEnd(event.target.value); }} />
               </label>
             </div>
             {meta && (validRange ? (
@@ -374,6 +461,11 @@ export function VideoEditor() {
             ))}
             <Button type="button" variant="secondary" disabled={!validRange} onClick={playRange} className={disabledClass}>Reproduzir trecho</Button>
           </section>
+
+          <VideoSpeechControls key={videoUrl ?? "no-video"} file={meta ? file : undefined}
+            range={validRange ? { start: startSeconds, end: endSeconds } : undefined}
+            speech={speech} narrationUrl={narrationUrl} busy={speechBusy} onBusyChange={setSpeechBusy}
+            onSpeechChange={applySpeech} onListen={() => video.current?.pause()} listenRef={listenPlayer} />
 
           <section className="space-y-3 py-4" aria-labelledby="editor-watermark-heading">
             <h2 id="editor-watermark-heading" className="text-base font-semibold text-zinc-900">Marca d’água</h2>
@@ -487,7 +579,7 @@ export function VideoEditor() {
       </fieldset>
 
       <div className="mt-5 flex flex-wrap items-center gap-3">
-        <Button type="button" disabled={exporting || !validRange || Boolean(logoUrl && !logoRatio)} onClick={exportVideo} className={disabledClass}>
+        <Button type="button" disabled={exporting || speechBusy || narrationTooLong || !validRange || Boolean(logoUrl && !logoRatio)} onClick={exportVideo} className={disabledClass}>
           Exportar vídeo
         </Button>
         {exporting && (
@@ -502,6 +594,7 @@ export function VideoEditor() {
           </a>
         )}
       </div>
+      {narrationTooLong && <p role="status" className="mt-3 text-sm text-red-700">A narração é mais longa que o corte. Amplie o trecho ou gere uma narração mais curta para exportar.</p>}
       {exportError && <p role="alert" className="mt-3 text-sm text-red-700">{exportError}</p>}
     </div>
   );

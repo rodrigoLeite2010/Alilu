@@ -6,7 +6,7 @@ import { VIDEOS_CATEGORY, videoEditorTool } from "@/data/videos";
 import { buildPageMetadata } from "@/lib/seo/metadata";
 
 export const metadata: Metadata = buildPageMetadata({
-  title: "Editor de vídeo grátis com corte, texto e marca d’água",
+  title: "Editor de vídeo com corte, legendas automáticas e narração",
   description: videoEditorTool.description,
   path: videoEditorTool.path,
 });

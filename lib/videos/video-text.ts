@@ -24,21 +24,29 @@ export const defaultVideoText: VideoText = {
 export function drawVideoText(canvas: HTMLCanvasElement, text: VideoText) {
   const context = canvas.getContext("2d");
   if (!context) return;
-  const { width, height } = canvas;
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  if (text.value.trim()) paintVideoText(context, text);
+}
+
+export function paintVideoCaption(context: CanvasRenderingContext2D, value: string) {
+  paintVideoText(context, { ...defaultVideoText, position: "bottom", size: 5.5, value }, 0.11);
+}
+
+function paintVideoText(context: CanvasRenderingContext2D, text: VideoText, bottomMargin = 0.07) {
+  const { width, height } = context.canvas;
   const shortSide = Math.min(width, height);
   const fontSize = shortSide * text.size / 100;
   const lineHeight = fontSize * 1.2;
   const padding = shortSide * 0.07;
   const maxWidth = width - padding * 2;
 
-  context.clearRect(0, 0, width, height);
   context.save();
   context.font = `${fontSize}px ${getFontById(text.fontId).family}`;
   const lines = wrapMeasuredLines(context, text.value.trim(), maxWidth);
   const textHeight = lines.length * lineHeight;
   const scale = Math.min(1, (height - padding * 2) / textHeight);
   const scaledHeight = textHeight * scale;
-  const top = text.position === "top" ? padding : text.position === "bottom" ? height - padding - scaledHeight : (height - scaledHeight) / 2;
+  const top = text.position === "top" ? padding : text.position === "bottom" ? height - shortSide * bottomMargin - scaledHeight : (height - scaledHeight) / 2;
 
   context.translate(width / 2, top);
   context.scale(scale, scale);

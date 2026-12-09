@@ -1,4 +1,6 @@
 import type { AudioCodec, OutputFormat, VideoCodec, VideoSample } from "mediabunny";
+import { captionAt, type VideoCaption } from "./editor-speech";
+import { paintVideoCaption } from "./video-text";
 
 export const watermarkPositions = {
   "bottom-right": "Inferior direito",
@@ -51,16 +53,18 @@ interface EditVideoOptions {
   logo?: HTMLImageElement | null;
   placement?: WatermarkPlacement;
   textOverlay?: HTMLCanvasElement | null;
+  captions?: readonly VideoCaption[];
+  narration?: AudioBuffer;
   signal: AbortSignal;
   onProgress: (progress: number) => void;
 }
 
-export async function editVideo({ file, start, end, logo, placement = "bottom-right", textOverlay, signal, onProgress }: EditVideoOptions) {
+export async function editVideo({ file, start, end, logo, placement = "bottom-right", textOverlay, captions = [], narration, signal, onProgress }: EditVideoOptions) {
   if (typeof VideoEncoder === "undefined" || typeof VideoDecoder === "undefined") {
     throw new VideoEditError("Este navegador não oferece suporte à exportação. Tente no Chrome ou Edge atualizado.");
   }
 
-  const { BlobSource, BufferTarget, Conversion, Input, MP4, Mp4OutputFormat, Output, QTFF, WEBM, WebMOutputFormat } = await import("mediabunny");
+  const { AudioBufferSource, BlobSource, BufferTarget, canEncodeAudio, Conversion, Input, MP4, Mp4OutputFormat, Output, QTFF, QUALITY_MEDIUM, WEBM, WebMOutputFormat } = await import("mediabunny");
   const input = new Input({ formats: [MP4, QTFF, WEBM], source: new BlobSource(file) });
   const formats = [
     { format: new Mp4OutputFormat(), videoCodec: "avc", audioCodec: "aac", mimeType: "video/mp4", extension: "mp4" },
@@ -68,7 +72,7 @@ export async function editVideo({ file, start, end, logo, placement = "bottom-ri
   ] satisfies { format: OutputFormat; videoCodec: VideoCodec; audioCodec: AudioCodec; mimeType: string; extension: string }[];
 
   let context: CanvasRenderingContext2D | null = null;
-  const process = logo || textOverlay ? (sample: VideoSample) => {
+  const process = logo || textOverlay || captions.length ? (sample: VideoSample) => {
     const { displayWidth: width, displayHeight: height } = sample;
     if (!context) {
       const canvas = document.createElement("canvas");
@@ -85,6 +89,8 @@ export async function editVideo({ file, start, end, logo, placement = "bottom-ri
       context.drawImage(logo, rect.x * width, rect.y * height, rect.width * width, rect.height * height);
     }
     if (textOverlay) context.drawImage(textOverlay, 0, 0, width, height);
+    const caption = captionAt(captions, start + sample.timestamp);
+    if (caption) paintVideoCaption(context, caption);
     return context.canvas;
   } : undefined;
 
@@ -93,34 +99,61 @@ export async function editVideo({ file, start, end, logo, placement = "bottom-ri
 
     for (const { format, videoCodec, audioCodec, mimeType, extension } of formats) {
       signal.throwIfAborted();
+      if (narration && !(await canEncodeAudio(audioCodec, {
+        numberOfChannels: narration.numberOfChannels, sampleRate: narration.sampleRate, quality: QUALITY_MEDIUM,
+      }))) continue;
       const target = new BufferTarget();
+      const output = new Output({ format, target });
       const conversion = await Conversion.init({
         input,
-        output: new Output({ format, target }),
+        output,
+        ...(narration ? { composable: true } : { tags: {} }),
         tracks: "primary",
         trim: { start, end },
         copy: false,
         video: { codec: videoCodec, process },
-        audio: { codec: audioCodec },
-        tags: {},
+        audio: narration ? { discard: true } : { codec: audioCodec },
         showWarnings: false,
       });
 
-      if (!conversion.isValid || conversion.discardedTracks.length > 0 || signal.aborted) {
+      if (!conversion.isValid || !conversion.utilizedTracks.some((track) => track.isVideoTrack())
+        || conversion.discardedTracks.some((track) => track.reason !== "discarded_by_user") || signal.aborted) {
         await conversion.cancel();
         signal.throwIfAborted();
         continue;
       }
 
       conversion.onProgress = onProgress;
-      const cancel = () => { void conversion.cancel().catch(() => undefined); };
+      const cancel = () => {
+        void conversion.cancel().catch(() => undefined);
+        if (narration) void output.cancel().catch(() => undefined);
+      };
       signal.addEventListener("abort", cancel, { once: true });
       try {
-        await conversion.execute();
+        if (narration) {
+          const source = new AudioBufferSource({ codec: audioCodec, quality: QUALITY_MEDIUM });
+          output.addAudioTrack(source);
+          await output.start();
+          await Promise.all([
+            conversion.execute(),
+            source.add(narration).then(() => source.close()),
+          ]);
+          signal.throwIfAborted();
+          await output.finalize();
+        } else {
+          await conversion.execute();
+        }
         signal.throwIfAborted();
         if (target.buffer?.byteLength) {
           return { blob: new Blob([target.buffer], { type: mimeType }), extension };
         }
+      } catch (error) {
+        if (narration) {
+          cancel();
+          signal.throwIfAborted();
+          continue;
+        }
+        throw error;
       } finally {
         signal.removeEventListener("abort", cancel);
       }
