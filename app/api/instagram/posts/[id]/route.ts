@@ -18,6 +18,12 @@ import {
   readSocialDestinations,
   resolveFacebookPages,
 } from "@/lib/facebook/backend/social-destinations-service";
+import {
+  TikTokDestinationError,
+  applyTikTokDestination,
+  resolveTikTokDestination,
+} from "@/lib/tiktok/backend/tiktok-destinations-service";
+import { listDestinationsForPost } from "@/lib/facebook/backend/social-destination-repository";
 
 const MAX_CAPTION_LENGTH = 2200;
 
@@ -119,7 +125,12 @@ export async function PATCH(request: Request, { params }: RouteParams): Promise<
       if ("error" in extra) {
         return NextResponse.json({ error: extra.error }, { status: 400 });
       }
-      const destinationsResult = readSocialDestinations((body as Record<string, unknown>).destinations);
+      const rawDestinations = (body as Record<string, unknown>).destinations;
+      // Publicação "somente TikTok" editada por telas que não conhecem o TikTok: o destino existente conta.
+      const hasExistingTikTok = rawDestinations
+        ? (await listDestinationsForPost(id, userId)).some((item) => item.platform === "tiktok" && !["CANCELLED", "FAILED"].includes(item.status))
+        : false;
+      const destinationsResult = readSocialDestinations(rawDestinations, { hasExistingTikTok });
       if ("error" in destinationsResult) {
         return NextResponse.json({ error: destinationsResult.error }, { status: 400 });
       }
@@ -128,6 +139,19 @@ export async function PATCH(request: Request, { params }: RouteParams): Promise<
         await resolveFacebookPages(userId, destinations.facebookPageIds);
         // Autorização contra a conta Instagram da publicação ANTES de alterar qualquer coisa.
         await assertFacebookDestinationsAllowedForPost(id, userId, destinations.facebookPageIds);
+      }
+      let tiktokDestination = null;
+      if (destinations?.tiktok) {
+        const current = await getPostDetails(id, userId);
+        try {
+          tiktokDestination = await resolveTikTokDestination(userId, destinations.tiktok, {
+            postType: current.postType,
+            hasVideo: current.items.some((item) => item.mediaType === "video"),
+            mainCaption: typeof caption === "string" ? caption : current.caption,
+          });
+        } catch (error) {
+          throw new SocialDestinationsError(error instanceof TikTokDestinationError ? error.message : "Não foi possível validar a conta do TikTok.");
+        }
       }
       const result = await updatePost({
         postId: id,
@@ -151,6 +175,7 @@ export async function PATCH(request: Request, { params }: RouteParams): Promise<
           if (!changed) throw new SocialDestinationsError("Não é possível mudar o destino Instagram desta publicação agora.");
         }
         await applyFacebookDestinations(id, userId, destinations);
+        if (destinations.tiktok !== undefined) await applyTikTokDestination(id, userId, tiktokDestination);
       }
       return NextResponse.json(result);
     }

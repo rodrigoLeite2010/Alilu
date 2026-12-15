@@ -5,7 +5,7 @@ import {
   runInstagramScheduler,
 } from "@/lib/instagram/backend/instagram-scheduler";
 import { refreshExpiringInstagramTokens } from "@/lib/instagram/backend/instagram-oauth-service";
-import { runFacebookScheduler } from "@/lib/facebook/backend/facebook-publish-service";
+import { runSocialDestinationsScheduler } from "@/lib/social/backend/destination-scheduler";
 import { facebookSchedulerBudget } from "@/lib/facebook/facebook-scheduler-budget";
 
 export const maxDuration = 60;
@@ -28,10 +28,10 @@ async function handle(request: Request): Promise<NextResponse> {
   const startedAt = Date.now();
   try {
     const results = await runInstagramScheduler({ limit: parseSchedulerLimit(request) });
-    // Facebook: destinos independentes, com orçamento próprio. Um erro aqui
-    // nunca afeta o resultado (já gravado) do Instagram acima.
-    // Mesma camada de publicação do "Publicar agora" (publishFacebookDestination).
-    const facebook = await runFacebookScheduler({
+    // Destinos extras (Facebook e, com TIKTOK_ENABLED, TikTok): independentes,
+    // com orçamento próprio. Um erro aqui nunca afeta o resultado (já gravado)
+    // do Instagram acima. Mesmas camadas do "Publicar agora".
+    const facebook = await runSocialDestinationsScheduler({
       limit: parseSchedulerLimit(request),
       timeBudgetMs: facebookSchedulerBudget(startedAt, MAX_DURATION_MS),
     }).catch(() => {
@@ -44,7 +44,7 @@ async function handle(request: Request): Promise<NextResponse> {
   } catch {
     console.error(JSON.stringify({ scope: "instagram-publish", event: "scheduler.crash" }));
     // O Instagram falhou: o Facebook ainda roda (falha em uma rede não bloqueia a outra).
-    const facebook = await runFacebookScheduler({
+    const facebook = await runSocialDestinationsScheduler({
       limit: parseSchedulerLimit(request),
       timeBudgetMs: facebookSchedulerBudget(startedAt, MAX_DURATION_MS),
     }).catch(() => null);

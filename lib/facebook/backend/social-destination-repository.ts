@@ -17,8 +17,18 @@ import { getDb } from "@/lib/db/client";
  *     confirmado: a camada de publicação reconcilia antes de repetir.
  */
 
-export type DestinationStatus = "SCHEDULED" | "PROCESSING" | "PUBLISHED" | "FAILED" | "CANCELLED" | "NEEDS_REVIEW";
-export type DestinationPlatform = "facebook";
+export type DestinationStatus =
+  | "SCHEDULED"
+  | "PROCESSING"
+  | "PUBLISHED"
+  | "FAILED"
+  | "CANCELLED"
+  | "NEEDS_REVIEW"
+  /** TikTok: vídeo entregue na caixa de entrada do app; a pessoa finaliza lá. */
+  | "SENT_TO_INBOX"
+  /** TikTok: configurações consentidas deixaram de valer; exige nova confirmação. */
+  | "AWAITING_USER";
+export type DestinationPlatform = "facebook" | "tiktok";
 
 export interface DestinationSummary {
   id: string;
@@ -39,6 +49,11 @@ export interface DestinationSummary {
   lastErrorReason: string | null;
   /** Origem da escolha (manual | automation | video_queue | legacy | automation_auto_legacy). */
   selectionSource: string;
+  /** TikTok: conta conectada (tiktok_accounts.id). */
+  tiktokAccountRef: string | null;
+  /** Configurações específicas da rede (TikTok: privacidade, interações...). Nunca token. */
+  platformSettings: Record<string, unknown> | null;
+  consentRecordedAt: string | null;
 }
 
 /** Motivo gravado quando o destino é barrado antes da API (nenhuma chamada à Meta). */
@@ -65,7 +80,23 @@ function mapSummary(row: Record<string, unknown>): DestinationSummary {
     lastErrorSanitized: (row.last_error_sanitized as string | null) ?? null,
     lastErrorReason: (row.last_error_reason as string | null) ?? null,
     selectionSource: (row.selection_source as string | null) ?? "legacy",
+    tiktokAccountRef: (row.tiktok_account_ref as string | null) ?? null,
+    platformSettings: parseJsonObject(row.platform_settings),
+    consentRecordedAt: iso(row.consent_recorded_at),
   };
+}
+
+function parseJsonObject(value: unknown): Record<string, unknown> | null {
+  if (!value) return null;
+  if (typeof value === "string") {
+    try {
+      const parsed = JSON.parse(value) as unknown;
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
+    } catch {
+      return null;
+    }
+  }
+  return typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 }
 
 export type DestinationSelectionSourceValue = "manual" | "automation" | "video_queue";
@@ -233,6 +264,7 @@ export interface ClaimedDestination {
   id: string;
   postId: string;
   userId: string;
+  platform: DestinationPlatform;
   attemptsCount: number;
   processingStartedAt: string | null;
 }
@@ -242,6 +274,7 @@ function mapClaimed(row: Record<string, unknown>): ClaimedDestination {
     id: row.id as string,
     postId: row.post_id as string,
     userId: row.user_id as string,
+    platform: ((row.platform as string | null) ?? "facebook") as DestinationPlatform,
     attemptsCount: Number(row.attempts_count ?? 0),
     processingStartedAt: iso(row.processing_started_at),
   };
@@ -255,8 +288,15 @@ function mapClaimed(row: Record<string, unknown>): ClaimedDestination {
  *   (b) PROCESSING sem dono (worker morreu / Reel aguardando a Meta).
  * FOR UPDATE SKIP LOCKED: dois workers nunca pegam o mesmo destino.
  */
-export async function claimNextDueDestination(lockToken: string, lockTtlSeconds: number): Promise<ClaimedDestination | null> {
+export async function claimNextDueDestination(
+  lockToken: string,
+  lockTtlSeconds: number,
+  /** Plataformas que este agendador processa (o TikTok só entra com a feature flag ligada). */
+  platforms: DestinationPlatform[] = ["facebook"],
+): Promise<ClaimedDestination | null> {
   const db = getDb();
+  if (platforms.length === 0) return null;
+  const platformList = `{${platforms.join(",")}}`;
   const rows = await db`
     update social_publication_destinations d
     set status = 'PROCESSING',
@@ -267,7 +307,8 @@ export async function claimNextDueDestination(lockToken: string, lockTtlSeconds:
     where d.id = (
       select c.id from social_publication_destinations c
       join instagram_posts p on p.id = c.post_id and p.user_id = c.user_id
-      where (
+      where c.platform = any(${platformList}::text[])
+        and (
           (c.status = 'SCHEDULED' and p.status <> 'CANCELLED' and (
             c.release_at is not null
             or (p.scheduled_at_utc is not null and p.scheduled_at_utc <= now() and p.status <> 'DRAFT')
@@ -284,7 +325,7 @@ export async function claimNextDueDestination(lockToken: string, lockTtlSeconds:
       or (d.status = 'PROCESSING' and (d.processing_lock_token is null or d.processing_lock_expires_at < now()))
     )
     and (d.next_attempt_at is null or d.next_attempt_at <= now())
-    returning d.id, d.post_id, d.user_id, d.attempts_count, d.processing_started_at
+    returning d.id, d.post_id, d.user_id, d.platform, d.attempts_count, d.processing_started_at
   `;
   return rows[0] ? mapClaimed(rows[0]) : null;
 }
@@ -322,7 +363,7 @@ export async function claimDestinationForManualPublish(
         or (status = 'PROCESSING' and (processing_lock_token is null or processing_lock_expires_at < now()))
       )
       and exists (select 1 from instagram_posts p where p.id = post_id and p.user_id = ${userId} and p.status <> 'CANCELLED')
-    returning id, post_id, user_id, attempts_count, processing_started_at
+    returning id, post_id, user_id, platform, attempts_count, processing_started_at
   `;
   return rows[0] ? mapClaimed(rows[0]) : null;
 }
@@ -591,6 +632,9 @@ export async function syncFacebookOnlyParentStatus(postId: string): Promise<void
   const statuses = dests.map((row) => row.status as DestinationStatus);
   let next: string | null = null;
   if (statuses.includes("PROCESSING")) next = "PROCESSING";
+  // TikTok aguardando a pessoa (finalizar no app / reconfirmar): nunca "Publicado".
+  else if (!statuses.includes("SCHEDULED") && statuses.some((status) => status === "SENT_TO_INBOX" || status === "AWAITING_USER")
+    && !statuses.includes("FAILED")) next = "NEEDS_REVIEW";
   else if (statuses.includes("SCHEDULED")) next = null; // aguardando: mantém o status atual (DRAFT/SCHEDULED)
   else if (statuses.every((status) => status === "PUBLISHED")) next = "PUBLISHED";
   else if (statuses.includes("NEEDS_REVIEW") && !statuses.includes("FAILED")) next = "NEEDS_REVIEW";

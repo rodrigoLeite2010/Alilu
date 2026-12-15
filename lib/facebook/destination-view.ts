@@ -3,11 +3,19 @@
  * telas — tipo e rótulos puros, sem "server-only" (usados no navegador).
  * Nunca contém token nem resposta crua da Meta.
  */
-export type DestinationViewStatus = "SCHEDULED" | "PROCESSING" | "PUBLISHED" | "FAILED" | "CANCELLED" | "NEEDS_REVIEW";
+export type DestinationViewStatus =
+  | "SCHEDULED"
+  | "PROCESSING"
+  | "PUBLISHED"
+  | "FAILED"
+  | "CANCELLED"
+  | "NEEDS_REVIEW"
+  | "SENT_TO_INBOX"
+  | "AWAITING_USER";
 
 export interface PublicationDestinationView {
   id: string;
-  platform: "facebook";
+  platform: "facebook" | "tiktok";
   accountName: string | null;
   status: DestinationViewStatus;
   externalUrl: string | null;
@@ -20,7 +28,17 @@ export interface PublicationDestinationView {
   facebookPageRef: string | null;
   /** Barrado pela autorização antes da API (nenhuma chamada ao Facebook). */
   blocked?: boolean;
+  /** TikTok: conta conectada (tiktok_accounts.id). */
+  tiktokAccountRef?: string | null;
+  /** TikTok: modalidade e visibilidade consentidas (para não chamar de "público" o que é privado). */
+  tiktokMode?: "direct" | "inbox" | null;
+  tiktokPrivacyLevel?: string | null;
 }
+
+export const PLATFORM_LABEL: Record<PublicationDestinationView["platform"], string> = {
+  facebook: "Facebook",
+  tiktok: "TikTok",
+};
 
 export const BLOCKED_DESTINATION_LABEL = "Bloqueado — destino não autorizado (nada enviado)";
 
@@ -31,6 +49,8 @@ export const DESTINATION_STATUS_LABEL: Record<DestinationViewStatus, string> = {
   FAILED: "Falhou",
   CANCELLED: "Cancelado",
   NEEDS_REVIEW: "Precisa de verificação",
+  SENT_TO_INBOX: "Enviado ao TikTok — finalize no app",
+  AWAITING_USER: "Aguardando confirmação do usuário",
 };
 
 export const DESTINATION_STATUS_CLASS: Record<DestinationViewStatus, string> = {
@@ -40,7 +60,18 @@ export const DESTINATION_STATUS_CLASS: Record<DestinationViewStatus, string> = {
   FAILED: "text-red-700",
   CANCELLED: "text-zinc-500",
   NEEDS_REVIEW: "text-orange-800",
+  SENT_TO_INBOX: "text-violet-800",
+  AWAITING_USER: "text-orange-800",
 };
+
+/** Rótulo do status considerando a visibilidade do TikTok (privado nunca aparece como público). */
+export function destinationStatusLabel(view: Pick<PublicationDestinationView, "status" | "platform" | "tiktokPrivacyLevel">): string {
+  if (view.platform === "tiktok" && view.status === "PUBLISHED" && view.tiktokPrivacyLevel === "SELF_ONLY") {
+    return "Publicado (privado — somente você)";
+  }
+  if (view.platform === "tiktok" && view.status === "SCHEDULED") return "Agendado";
+  return DESTINATION_STATUS_LABEL[view.status];
+}
 
 /**
  * Status geral de uma publicação com vários destinos: só é "Publicado"

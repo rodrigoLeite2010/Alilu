@@ -120,6 +120,8 @@ const nextConfig: NextConfig = {
     "**/api/instagram/scheduler/run": ["./node_modules/ffprobe-static/bin/linux/x64/ffprobe"],
     "**/api/instagram/posts/*/publish": ["./node_modules/ffprobe-static/bin/linux/x64/ffprobe"],
     "**/api/social/destinations/*/retry": ["./node_modules/ffprobe-static/bin/linux/x64/ffprobe"],
+    // TikTok: ffprobe valida o vídeo antes do envio ("Revisar e confirmar" → enviar agora).
+    "**/api/tiktok/destinations/*/confirm": ["./node_modules/ffprobe-static/bin/linux/x64/ffprobe"],
     "**/api/ai-video/generations": [
       "./node_modules/ffmpeg-static/ffmpeg",
       "./node_modules/ffprobe-static/bin/linux/x64/ffprobe",

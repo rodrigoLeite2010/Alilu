@@ -9,6 +9,7 @@ import { DisconnectInstagramButton } from "@/components/instagram/DisconnectInst
 import { MakePrimaryAccountButton } from "@/components/instagram/MakePrimaryAccountButton";
 import { FacebookPagesSection } from "@/components/instagram/FacebookPagesSection";
 import { SocialDestinationProfilesSection } from "@/components/instagram/SocialDestinationProfilesSection";
+import { TikTokAccountSection } from "@/components/tiktok/TikTokAccountSection";
 
 export const metadata: Metadata = {
   robots: { index: false, follow: false },
@@ -28,6 +29,11 @@ const ERROR_MESSAGES: Record<string, string> = {
   "facebook-paginas-indisponivel": "A conexão de Páginas do Facebook ainda não está configurada neste ambiente.",
   "facebook-permissoes-ausentes": "O Facebook não concedeu as permissões necessárias para publicar na Página (pages_show_list, pages_read_engagement, pages_manage_posts). Tente novamente e aprove todas.",
   "selecao-invalida": "Selecione ao menos uma Página válida.",
+  "tiktok-indisponivel": "A integração com o TikTok ainda não está habilitada neste ambiente.",
+  "tiktok-tentativa-expirada": "A tentativa de conexão com o TikTok expirou ou já foi usada. Comece novamente pelo painel.",
+  "tiktok-autorizacao-cancelada": "A autorização no TikTok foi cancelada. Nenhuma conexão foi alterada.",
+  "tiktok-oauth-falhou": "O TikTok não concluiu a autorização. Tente novamente em instantes.",
+  "tiktok-permissoes-ausentes": "O TikTok não concedeu as permissões necessárias (perfil básico e envio de vídeos). Tente novamente e aprove todas.",
 };
 
 /**
@@ -83,6 +89,12 @@ export default async function InstagramPainelPage({
       {status === "facebook-conectado" ? (
         <p role="status" className="rounded-md bg-blue-50 px-3 py-2 text-sm text-blue-900">
           Página do Facebook conectada com sucesso.
+        </p>
+      ) : null}
+
+      {status === "tiktok-conectado" ? (
+        <p role="status" className="rounded-md bg-zinc-100 px-3 py-2 text-sm text-zinc-900">
+          Conta do TikTok conectada com sucesso.
         </p>
       ) : null}
 
@@ -199,6 +211,7 @@ export default async function InstagramPainelPage({
           ) : null}
 
           <FacebookPagesSection />
+          <TikTokAccountSection />
           <SocialDestinationProfilesSection />
         </>
       ) : (

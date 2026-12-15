@@ -7,12 +7,21 @@ import {
   selectablePagesFor,
   type DestinationProfilePolicy,
 } from "@/lib/facebook/destination-policy";
+import { EMPTY_TIKTOK_SETTINGS, validateTikTokSettings, type TikTokPostSettings } from "@/lib/tiktok/tiktok-rules";
+import { TikTokPublishSettings, tiktokCaptionFrom, type TikTokSettingsValue } from "@/components/tiktok/TikTokPublishSettings";
+import {
+  tiktokAccountLabel,
+  tiktokConnectHref,
+  useTikTokAccounts,
+  type ConnectedTikTokAccount,
+  type TikTokAccountsState,
+} from "@/components/tiktok/tiktok-client";
 
 /**
- * "Publicar nas redes sociais": Instagram e/ou Página(s) do Facebook numa
- * ÚNICA publicação/agendamento. O valor vai para POST /api/instagram/posts
- * como `destinations`. Nenhum token passa pelo navegador — só os ids
- * internos das Páginas conectadas.
+ * "Redes sociais para publicação": Instagram, Página(s) do Facebook e
+ * TikTok (vídeos) numa ÚNICA publicação/agendamento, cada rede com seleção
+ * independente. O valor vai para POST /api/instagram/posts como
+ * `destinations`. Nenhum token passa pelo navegador — só ids internos.
  */
 
 export interface SocialDestinationsValue {
@@ -21,6 +30,14 @@ export interface SocialDestinationsValue {
   facebookPageIds: string[];
   customFacebookCaption: boolean;
   facebookCaption: string;
+  /** TikTok (somente vídeos; exige TIKTOK_ENABLED no servidor). */
+  tiktok?: boolean;
+  tiktokAccountId?: string | null;
+  tiktokSettings?: TikTokPostSettings;
+  tiktokConsent?: boolean;
+  customTikTokCaption?: boolean;
+  tiktokCaption?: string;
+  tiktokHashtags?: string;
 }
 
 export const DEFAULT_SOCIAL_DESTINATIONS: SocialDestinationsValue = {
@@ -29,7 +46,21 @@ export const DEFAULT_SOCIAL_DESTINATIONS: SocialDestinationsValue = {
   facebookPageIds: [],
   customFacebookCaption: false,
   facebookCaption: "",
+  tiktok: false,
+  tiktokAccountId: null,
+  tiktokSettings: EMPTY_TIKTOK_SETTINGS,
+  tiktokConsent: false,
+  customTikTokCaption: false,
+  tiktokCaption: "",
+  tiktokHashtags: "",
 };
+
+export interface TikTokDestinationBody {
+  accountId: string;
+  caption: string | null;
+  settings: TikTokPostSettings;
+  consent: true;
+}
 
 export interface ConnectedFacebookPage {
   id: string;
@@ -49,18 +80,35 @@ export interface DestinationProfilesState {
 
 /** Corpo `destinations` para a API, ou um erro para mostrar na tela. */
 export function buildDestinationsBody(value: SocialDestinationsValue):
-  | { body: { instagram: boolean; facebookPageIds: string[]; facebookCaption: string | null } }
+  | { body: { instagram: boolean; facebookPageIds: string[]; facebookCaption: string | null; tiktok?: TikTokDestinationBody } }
   | { error: string } {
   const facebookPageIds = value.facebook ? value.facebookPageIds : [];
-  if (!value.instagram && facebookPageIds.length === 0) {
+  const wantsTikTok = Boolean(value.tiktok);
+  if (!value.instagram && facebookPageIds.length === 0 && !wantsTikTok) {
     return { error: value.facebook ? "Escolha a Página do Facebook onde publicar." : "Escolha pelo menos uma rede social para publicar." };
   }
   if (value.facebook && facebookPageIds.length === 0) return { error: "Escolha a Página do Facebook onde publicar." };
+  let tiktok: TikTokDestinationBody | undefined;
+  if (wantsTikTok) {
+    if (!value.tiktokAccountId) return { error: "Escolha a conta do TikTok." };
+    const settings = value.tiktokSettings ?? EMPTY_TIKTOK_SETTINGS;
+    const problem = validateTikTokSettings(settings);
+    if (problem) return { error: `TikTok: ${problem}` };
+    if (!value.tiktokConsent) return { error: "TikTok: marque a autorização para publicar este vídeo no TikTok." };
+    tiktok = {
+      accountId: value.tiktokAccountId,
+      caption: tiktokCaptionFrom({ customCaption: Boolean(value.customTikTokCaption), caption: value.tiktokCaption ?? "", hashtags: value.tiktokHashtags ?? "" }),
+      settings,
+      consent: true,
+    };
+  }
   return {
     body: {
       instagram: value.instagram,
       facebookPageIds,
       facebookCaption: value.facebook && value.customFacebookCaption && value.facebookCaption.trim() ? value.facebookCaption : null,
+      // Só vai no corpo quando escolhido: telas de edição nunca removem um TikTok existente por omissão.
+      ...(tiktok ? { tiktok } : {}),
     },
   };
 }
@@ -70,8 +118,8 @@ export function buildDestinationsBody(value: SocialDestinationsValue):
  * padrão (só Instagram) — o corpo das publicações "só Instagram" continua
  * idêntico ao de antes.
  */
-export function isInstagramOnly(body: { instagram: boolean; facebookPageIds: string[] }): boolean {
-  return body.instagram && body.facebookPageIds.length === 0;
+export function isInstagramOnly(body: { instagram: boolean; facebookPageIds: string[]; tiktok?: unknown }): boolean {
+  return body.instagram && body.facebookPageIds.length === 0 && !body.tiktok;
 }
 
 /** Linhas de "Esta publicação será enviada para:" (o que o backend vai receber). */
@@ -79,11 +127,14 @@ export function destinationSummaryLines(
   value: SocialDestinationsValue,
   pages: ConnectedFacebookPage[],
   instagramLabel: string | null,
-): { instagram: string; facebook: string } {
+  tiktokAccounts: ConnectedTikTokAccount[] = [],
+): { instagram: string; facebook: string; tiktok: string } {
   const names = value.facebook ? pages.filter((page) => value.facebookPageIds.includes(page.id)).map((page) => page.pageName) : [];
+  const tiktokAccount = value.tiktok ? tiktokAccounts.find((account) => account.id === value.tiktokAccountId) : undefined;
   return {
     instagram: value.instagram ? (instagramLabel ?? "conta conectada") : "não selecionado",
     facebook: names.length ? names.join(", ") : "não selecionado",
+    tiktok: tiktokAccount ? tiktokAccountLabel(tiktokAccount) : "não selecionado",
   };
 }
 
@@ -160,6 +211,11 @@ export function SocialDestinationsPicker({
   profiles: profilesProp,
   suggestDefaults = false,
   onConnect,
+  tiktokAccounts: tiktokProp,
+  mainCaption,
+  videoDurationSeconds,
+  videoUrl,
+  scheduling,
 }: {
   value: SocialDestinationsValue;
   onChange: (value: SocialDestinationsValue) => void;
@@ -180,7 +236,20 @@ export function SocialDestinationsPicker({
   profiles?: DestinationProfilesState;
   /** Criação: aplica UMA vez os destinos padrão da conta como sugestão editável. */
   suggestDefaults?: boolean;
+  /** Para testes / telas que já carregaram as contas TikTok. */
+  tiktokAccounts?: TikTokAccountsState;
+  /** Legenda principal (para reaproveitar no TikTok e no "copiar legenda"). */
+  mainCaption?: string;
+  /** Duração do vídeo (s), para conferir o limite da conta TikTok. */
+  videoDurationSeconds?: number | null;
+  /** Prévia local do vídeo (publicação manual: "Baixar vídeo"). */
+  videoUrl?: string | null;
+  /** A ação escolhida é agendar (texto do consentimento do TikTok). */
+  scheduling?: boolean;
 }) {
+  const tiktokEligible = postType === "reels";
+  const fetchedTikTok = useTikTokAccounts(tiktokEligible && !tiktokProp);
+  const tiktokState = tiktokProp ?? fetchedTikTok;
   const fetched = useFacebookPages();
   const fetchedProfiles = useDestinationProfiles(!profilesProp);
   const { pages, loaded, configured } = pagesProp ?? fetched;
@@ -234,11 +303,12 @@ export function SocialDestinationsPicker({
     onChange({ ...value, facebookPageIds: next });
   }
 
-  const summary = destinationSummaryLines(value, connected, instagramLabel);
+  const summary = destinationSummaryLines(value, connected, instagramLabel, tiktokState.accounts);
+  const showTikTok = tiktokEligible && tiktokState.loaded && tiktokState.configured;
 
   return (
     <fieldset className="space-y-2 rounded-md border border-zinc-200 bg-white p-3" aria-label="Publicar nas redes sociais">
-      <legend className="px-1 text-sm font-medium text-zinc-800">Publicar nas redes sociais</legend>
+      <legend className="px-1 text-sm font-medium text-zinc-800">Redes sociais para publicação</legend>
 
       <label className="flex items-center gap-2 text-sm text-zinc-700">
         <input
@@ -365,11 +435,189 @@ export function SocialDestinationsPicker({
         </div>
       ) : null}
 
+      {showTikTok ? (
+        <TikTokDestinationBlock
+          value={value}
+          onChange={onChange}
+          state={tiktokState}
+          disabled={disabled}
+          returnPath={returnPath}
+          onConnect={onConnect}
+          mainCaption={mainCaption}
+          videoDurationSeconds={videoDurationSeconds}
+          videoUrl={videoUrl}
+          scheduling={scheduling}
+        />
+      ) : null}
+
       <div className="rounded-md bg-zinc-50 px-2 py-1.5 text-xs text-zinc-700" aria-label="Destinos desta publicação">
         <p className="font-medium text-zinc-800">Esta publicação será enviada para:</p>
         <p>Instagram: {summary.instagram}</p>
         <p>Facebook: {summary.facebook}</p>
+        {showTikTok ? <p>TikTok: {summary.tiktok}</p> : null}
       </div>
     </fieldset>
+  );
+}
+
+/**
+ * Bloco do TikTok: seleção independente, conta conectada (ou "Conectar
+ * TikTok"), configurações obrigatórias e, sem nenhuma modalidade
+ * autorizada, a publicação manual (baixar o vídeo e copiar a legenda).
+ */
+function TikTokDestinationBlock({
+  value,
+  onChange,
+  state,
+  disabled,
+  returnPath,
+  onConnect,
+  mainCaption,
+  videoDurationSeconds,
+  videoUrl,
+  scheduling,
+}: {
+  value: SocialDestinationsValue;
+  onChange: (value: SocialDestinationsValue) => void;
+  state: TikTokAccountsState;
+  disabled?: boolean;
+  returnPath: string;
+  onConnect?: (href: string) => void;
+  mainCaption?: string;
+  videoDurationSeconds?: number | null;
+  videoUrl?: string | null;
+  scheduling?: boolean;
+}) {
+  const [copied, setCopied] = useState(false);
+  const connected = state.accounts.filter((account) => account.status === "connected");
+  const needsReconnect = state.accounts.filter((account) => account.status === "needs_reconnect");
+  const usable = connected.filter((account) => account.modes.length > 0);
+  const selected = usable.find((account) => account.id === value.tiktokAccountId) ?? null;
+  const connectHref = tiktokConnectHref(returnPath);
+  const settingsValue: TikTokSettingsValue = {
+    settings: value.tiktokSettings ?? EMPTY_TIKTOK_SETTINGS,
+    consent: Boolean(value.tiktokConsent),
+    customCaption: Boolean(value.customTikTokCaption),
+    caption: value.tiktokCaption ?? "",
+    hashtags: value.tiktokHashtags ?? "",
+  };
+
+  function toggle(checked: boolean) {
+    onChange({
+      ...value,
+      tiktok: checked,
+      // Nunca escolhe a conta sozinho quando há mais de uma.
+      tiktokAccountId: checked ? (value.tiktokAccountId ?? (usable.length === 1 ? usable[0].id : null)) : value.tiktokAccountId ?? null,
+      tiktokConsent: false,
+    });
+  }
+
+  function link(href: string, text: string) {
+    return (
+      <a
+        href={href}
+        onClick={(event) => {
+          if (!onConnect) return;
+          event.preventDefault();
+          onConnect(href);
+        }}
+        className="font-medium text-zinc-900 underline"
+      >
+        {text}
+      </a>
+    );
+  }
+
+  async function copyCaption() {
+    try {
+      await navigator.clipboard.writeText(mainCaption ?? "");
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <div className="space-y-1.5">
+      <label className="flex items-center gap-2 text-sm text-zinc-700">
+        <input
+          type="checkbox"
+          className="h-4 w-4 accent-zinc-900"
+          checked={Boolean(value.tiktok)}
+          disabled={disabled || usable.length === 0}
+          onChange={(event) => toggle(event.target.checked)}
+        />
+        TikTok
+      </label>
+
+      {connected.length === 0 ? (
+        <p className="pl-6 text-xs text-zinc-600">
+          Nenhuma conta do TikTok conectada. {link(connectHref, "Conectar TikTok")}
+        </p>
+      ) : null}
+      {needsReconnect.length > 0 ? (
+        <p className="pl-6 text-xs text-amber-800">
+          {needsReconnect.map((account) => tiktokAccountLabel(account)).join(", ")}: precisa reconectar. {link(connectHref, "Reconectar TikTok")}
+        </p>
+      ) : null}
+      {connected.length > 0 && usable.length === 0 ? (
+        <div className="space-y-1 pl-6 text-xs text-zinc-600">
+          <p>A conta do TikTok não autorizou o envio de vídeos. Reconecte e aprove as permissões, ou publique manualmente:</p>
+          <div className="flex flex-wrap gap-3">
+            {videoUrl ? (
+              <a href={videoUrl} download="video-tiktok.mp4" className="font-medium text-zinc-900 underline">
+                Baixar vídeo preparado
+              </a>
+            ) : null}
+            <button type="button" className="font-medium text-zinc-900 underline" onClick={() => void copyCaption()}>
+              {copied ? "Legenda copiada ✓" : "Copiar legenda"}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {value.tiktok && usable.length > 1 ? (
+        <div className="space-y-1 pl-6">
+          <p className="text-xs text-zinc-600">Escolha a conta do TikTok:</p>
+          {usable.map((account) => (
+            <label key={account.id} className="flex items-center gap-2 text-sm text-zinc-700">
+              <input
+                type="radio"
+                name="tiktok-account"
+                className="accent-zinc-900"
+                checked={value.tiktokAccountId === account.id}
+                disabled={disabled}
+                onChange={() => onChange({ ...value, tiktokAccountId: account.id, tiktokConsent: false })}
+              />
+              {tiktokAccountLabel(account)}
+            </label>
+          ))}
+        </div>
+      ) : null}
+
+      {value.tiktok && selected ? (
+        <div className="pl-6">
+          <TikTokPublishSettings
+            account={selected}
+            audited={state.audited}
+            value={settingsValue}
+            mainCaption={mainCaption}
+            videoDurationSeconds={videoDurationSeconds}
+            disabled={disabled}
+            scheduling={scheduling}
+            onChange={(next) =>
+              onChange({
+                ...value,
+                tiktokSettings: next.settings,
+                tiktokConsent: next.consent,
+                customTikTokCaption: next.customCaption,
+                tiktokCaption: next.caption,
+                tiktokHashtags: next.hashtags,
+              })
+            }
+          />
+        </div>
+      ) : null}
+    </div>
   );
 }

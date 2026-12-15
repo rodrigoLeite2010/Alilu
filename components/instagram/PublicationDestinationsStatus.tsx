@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/Button";
 import {
   BLOCKED_DESTINATION_LABEL,
   DESTINATION_STATUS_CLASS,
-  DESTINATION_STATUS_LABEL,
+  PLATFORM_LABEL,
+  destinationStatusLabel,
   type PublicationDestinationView,
 } from "@/lib/facebook/destination-view";
 import { describePublishOutcome, retryPublicationDestination } from "@/lib/instagram/client/publication-api";
@@ -23,8 +24,24 @@ const OUTCOME_LABEL: Record<string, string> = {
   failure: "Falhou",
   pending: "Aguardando a Meta",
   reconciled: "Verificado na Página",
-  blocked: "Bloqueado antes do envio (destino não autorizado)",
+  blocked: "Bloqueado antes do envio",
 };
+
+function reconnectHref(destination: PublicationDestinationView): string {
+  return destination.platform === "tiktok"
+    ? "/api/tiktok/oauth/start?returnTo=%2Finstagram%2Fpainel%2Fcalendario"
+    : "/api/facebook/pages/oauth/start?returnTo=%2Finstagram%2Fpainel%2Fcalendario";
+}
+
+function describeRetry(destination: PublicationDestinationView, outcome: string): string {
+  const network = PLATFORM_LABEL[destination.platform];
+  if (outcome === "SENT_TO_INBOX") return "Vídeo enviado ao app do TikTok. Abra a notificação no app para finalizar e publicar.";
+  if (outcome === "AWAITING_USER") return "Revise e confirme as configurações do TikTok.";
+  if (outcome === "PROCESSING" && destination.platform === "tiktok") {
+    return "Enviado. O TikTok pode levar alguns minutos para processar o vídeo; o status é atualizado automaticamente.";
+  }
+  return describePublishOutcome(outcome as "PUBLISHED" | "PROCESSING" | "RETRY_SCHEDULED").replace("Instagram", network);
+}
 
 /**
  * Resultado de CADA rede de uma publicação ("Instagram: Publicado —
@@ -47,21 +64,26 @@ export function PublicationDestinationsStatus({
 
   async function retry(destination: PublicationDestinationView) {
     setBusyId(destination.id);
-    setNotices((current) => ({ ...current, [destination.id]: { kind: "ok", text: "Verificando a Página e tentando de novo…" } }));
+    setNotices((current) => ({
+      ...current,
+      [destination.id]: { kind: "ok", text: destination.platform === "tiktok" ? "Conferindo o TikTok e tentando de novo…" : "Verificando a Página e tentando de novo…" },
+    }));
     try {
-      const outcome = await retryPublicationDestination(destination.id);
+      const outcome = (await retryPublicationDestination(destination.id)) as string;
+      const status: PublicationDestinationView["status"] =
+        outcome === "PUBLISHED" || outcome === "PROCESSING" || outcome === "SENT_TO_INBOX" || outcome === "AWAITING_USER" ? outcome : "SCHEDULED";
       const next: PublicationDestinationView = {
         ...destination,
-        status: outcome === "PUBLISHED" ? "PUBLISHED" : outcome === "PROCESSING" ? "PROCESSING" : "SCHEDULED",
-        error: outcome === "PUBLISHED" ? null : destination.error,
+        status,
+        error: outcome === "PUBLISHED" || outcome === "SENT_TO_INBOX" ? null : destination.error,
         needsReconnect: false,
       };
       onDestinationChange?.(next);
-      setNotices((current) => ({ ...current, [destination.id]: { kind: "ok", text: describePublishOutcome(outcome).replace("Instagram", "Facebook") } }));
+      setNotices((current) => ({ ...current, [destination.id]: { kind: "ok", text: describeRetry(destination, outcome) } }));
     } catch (error) {
       setNotices((current) => ({
         ...current,
-        [destination.id]: { kind: "error", text: error instanceof Error ? error.message : "Não foi possível publicar no Facebook." },
+        [destination.id]: { kind: "error", text: error instanceof Error ? error.message : `Não foi possível publicar no ${PLATFORM_LABEL[destination.platform]}.` },
       }));
     } finally {
       setBusyId(null);
@@ -108,17 +130,26 @@ export function PublicationDestinationsStatus({
         return (
           <li key={destination.id} className="space-y-1">
             <div className="flex flex-wrap items-center gap-1">
-              <span className="font-medium text-zinc-700">Facebook{destination.accountName ? ` (${destination.accountName})` : ""}:</span>
+              <span className="font-medium text-zinc-700">
+                {PLATFORM_LABEL[destination.platform]}
+                {destination.accountName ? ` (${destination.accountName})` : ""}:
+              </span>
               <span className={destination.blocked ? "text-red-700" : DESTINATION_STATUS_CLASS[destination.status]}>
-                {destination.blocked ? BLOCKED_DESTINATION_LABEL : DESTINATION_STATUS_LABEL[destination.status]}
+                {destination.blocked ? BLOCKED_DESTINATION_LABEL : destinationStatusLabel(destination)}
                 {destination.status === "PROCESSING" ? "…" : ""}
               </span>
               {destination.status === "PUBLISHED" && destination.externalUrl ? (
                 <a href={destination.externalUrl} target="_blank" rel="noopener noreferrer" className="font-medium text-blue-800 underline">
-                  Ver publicação
+                  {destination.platform === "tiktok" ? "Ver no TikTok" : "Ver publicação"}
                 </a>
               ) : null}
             </div>
+            {destination.platform === "tiktok" && destination.status === "PROCESSING" ? (
+              <p className="text-zinc-500">O TikTok está processando o vídeo. Isso pode levar alguns minutos.</p>
+            ) : null}
+            {destination.status === "SENT_TO_INBOX" ? (
+              <p className="text-violet-800">Abra a notificação no app do TikTok para revisar e publicar. O Alilu não publica por você nessa modalidade.</p>
+            ) : null}
             {destination.error && destination.status !== "PUBLISHED" ? (
               <p className={destination.status === "SCHEDULED" ? "text-amber-700" : "text-red-700"}>{destination.error}</p>
             ) : null}
@@ -128,10 +159,18 @@ export function PublicationDestinationsStatus({
                   type="button"
                   variant="secondary"
                   className={`${SMALL} border-amber-300 bg-amber-50 text-amber-900`}
-                  onClick={() => window.location.assign("/api/facebook/pages/oauth/start?returnTo=%2Finstagram%2Fpainel%2Fcalendario")}
+                  onClick={() => window.location.assign(reconnectHref(destination))}
                 >
-                  Reconectar Página
+                  {destination.platform === "tiktok" ? "Reconectar TikTok" : "Reconectar Página"}
                 </Button>
+              ) : null}
+              {destination.platform === "tiktok" && (destination.status === "AWAITING_USER" || (destination.status === "FAILED" && !destination.needsReconnect)) ? (
+                <a
+                  href={`/instagram/tiktok/confirmar?destino=${encodeURIComponent(destination.id)}`}
+                  className={`${SMALL} inline-flex items-center rounded-md border border-zinc-300 bg-white font-medium text-zinc-900`}
+                >
+                  Revisar e confirmar
+                </a>
               ) : null}
               {canRetry ? (
                 <Button type="button" variant="secondary" className={SMALL} disabled={busyId !== null} onClick={() => void retry(destination)}>

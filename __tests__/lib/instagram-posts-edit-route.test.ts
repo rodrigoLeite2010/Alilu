@@ -31,10 +31,10 @@ vi.mock("@/lib/instagram/backend/instagram-scheduler", async () => {
   return { ...actual, runInstagramScheduler: (...args: unknown[]) => runSchedulerMock(...args) };
 });
 
-// Agendador do Facebook (mesma rota de cron): simulado, sem banco nem Meta.
+// Agendador dos destinos Facebook/TikTok (mesma rota de cron): simulado, sem banco nem Meta.
 const runFacebookSchedulerMock = vi.fn();
-vi.mock("@/lib/facebook/backend/facebook-publish-service", () => ({
-  runFacebookScheduler: (...args: unknown[]) => runFacebookSchedulerMock(...args),
+vi.mock("@/lib/social/backend/destination-scheduler", () => ({
+  runSocialDestinationsScheduler: (...args: unknown[]) => runFacebookSchedulerMock(...args),
 }));
 
 const { GET, PATCH } = await import("@/app/api/instagram/posts/[id]/route");

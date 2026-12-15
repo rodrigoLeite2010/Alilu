@@ -4,7 +4,7 @@ import {
   parseSchedulerLimit,
   runInstagramScheduler,
 } from "@/lib/instagram/backend/instagram-scheduler";
-import { runFacebookScheduler } from "@/lib/facebook/backend/facebook-publish-service";
+import { runSocialDestinationsScheduler } from "@/lib/social/backend/destination-scheduler";
 import { facebookSchedulerBudget } from "@/lib/facebook/facebook-scheduler-budget";
 
 export const maxDuration = 60;
@@ -22,7 +22,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
   const startedAt = Date.now();
   const results = await runInstagramScheduler({ limit: parseSchedulerLimit(request) });
-  const facebook = await runFacebookScheduler({
+  const facebook = await runSocialDestinationsScheduler({
     limit: parseSchedulerLimit(request),
     timeBudgetMs: facebookSchedulerBudget(startedAt, MAX_DURATION_MS),
   }).catch(() => null);

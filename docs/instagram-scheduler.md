@@ -25,6 +25,8 @@ Disparador externo ──► GET|POST /api/cron/instagram-publish (Bearer segred
 
 > **Facebook (migração 0053):** a mesma rota de cron também processa os destinos em Páginas do Facebook (`runFacebookScheduler`, claim e lock próprios por destino), depois do Instagram e de forma independente. Publicações com `publish_to_instagram = false` ("somente Facebook") são ignoradas por `claimNextDuePost`/`claimPostForManualPublish`. Detalhes em `docs/facebook-pages-publishing.md`.
 
+> **TikTok (migração 0064):** com `TIKTOK_ENABLED=true`, o mesmo laço de destinos (`runSocialDestinationsScheduler`) também pega destinos do TikTok, na mesma consulta de claim. Sem cron novo. Detalhes em `docs/tiktok-integration.md`.
+
 ## 2. Status
 
 | Status | Significado | Ações na tela |
