@@ -64,6 +64,14 @@ async function readErrorMessage(response: Response, fallback: string): Promise<s
   }
 }
 
+function describeTikTokOutcome(status: string): string {
+  if (status === "PUBLISHED") return "publicado.";
+  if (status === "SENT_TO_INBOX") return "vídeo enviado ao app do TikTok — abra a notificação no app para finalizar e publicar.";
+  if (status === "AWAITING_USER") return "aguardando sua confirmação das configurações em Minhas publicações.";
+  if (status === "RETRY_SCHEDULED") return "instável agora; uma nova tentativa automática foi agendada.";
+  return "enviado. O TikTok pode levar alguns minutos para processar o vídeo — acompanhe em Minhas publicações.";
+}
+
 function slugFileName(name: string): string {
   const extension = name.toLowerCase().endsWith(".mov") ? "mov" : "mp4";
   const base = name
@@ -376,14 +384,17 @@ export function ReelsComposer({
       if (!publishResponse.ok) {
         throw new Error(await readErrorMessage(publishResponse, "Não foi possível publicar o Reel."));
       }
-      const { status } = (await publishResponse.json()) as { status: PublishOutcome };
+      const { status, tiktok } = (await publishResponse.json()) as { status: PublishOutcome; tiktok?: Array<{ status: string }> };
       setStage("sucesso");
+      const tiktokNote = tiktok && tiktok.length > 0 ? ` TikTok: ${describeTikTokOutcome(tiktok[0].status)}` : "";
       setMessage(
-        status === "PUBLISHED"
-          ? "Reel publicado com sucesso."
+        (status === "PUBLISHED"
+          ? destinations.instagram ? "Reel publicado com sucesso." : "Publicação concluída."
           : status === "PROCESSING"
-            ? "A Meta ainda está processando o vídeo. A publicação será concluída automaticamente — acompanhe em Minhas publicações."
-            : describePublishOutcome(status),
+            ? destinations.instagram
+              ? "A Meta ainda está processando o vídeo. A publicação será concluída automaticamente — acompanhe em Minhas publicações."
+              : "O envio está em processamento — acompanhe em Minhas publicações."
+            : describePublishOutcome(status)) + tiktokNote,
       );
       window.sessionStorage.removeItem(DRAFT_KEY);
     } catch (error) {
@@ -489,6 +500,16 @@ export function ReelsComposer({
           suggestDefaults
           returnPath="/instagram/reels"
           disabled={busy}
+          mainCaption={[caption.trim(), hashtags.trim()].filter(Boolean).join("\n\n")}
+          videoDurationSeconds={duration}
+          videoUrl={previewUrl}
+          scheduling={Boolean(scheduledAt)}
+          onConnect={(href) => {
+            persistDraftForRedirect();
+            void saveLocalValue("reel", { video: file, name: file?.name ?? null })
+              .catch(() => undefined)
+              .finally(() => window.location.assign(href.replace(encodeURIComponent("/instagram/reels"), encodeURIComponent("/instagram/reels?continuar=1"))));
+          }}
         />
 
         <MusicSelector

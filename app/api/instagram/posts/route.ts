@@ -17,6 +17,12 @@ import {
   readSocialDestinations,
   resolveFacebookPages,
 } from "@/lib/facebook/backend/social-destinations-service";
+import {
+  TikTokDestinationError,
+  applyTikTokDestination,
+  resolveTikTokDestination,
+} from "@/lib/tiktok/backend/tiktok-destinations-service";
+import type { TikTokDestinationInput } from "@/lib/tiktok/backend/tiktok-destination-repository";
 
 const MAX_CAPTION_LENGTH = 2200; // limite real do Instagram para legendas
 
@@ -130,6 +136,20 @@ export async function POST(request: Request): Promise<NextResponse> {
       return NextResponse.json({ error: message }, { status: 400 });
     }
   }
+  // TikTok: conta, modalidade, privacidade (creator_info) e consentimento validados ANTES de criar.
+  let tiktokDestination: TikTokDestinationInput | null = null;
+  if (destinations?.tiktok) {
+    try {
+      tiktokDestination = await resolveTikTokDestination(userId, destinations.tiktok, {
+        postType: normalizedPostType,
+        hasVideo: normalizedPostType === "reels",
+        mainCaption: caption,
+      });
+    } catch (error) {
+      const message = error instanceof TikTokDestinationError ? error.message : "Não foi possível validar a conta do TikTok.";
+      return NextResponse.json({ error: message }, { status: 400 });
+    }
+  }
   if (destinations) extra.fields.publishToInstagram = destinations.instagram;
 
   try {
@@ -171,6 +191,15 @@ export async function POST(request: Request): Promise<NextResponse> {
         await deleteUnsentPostForUser(postId, userId).catch(() => undefined);
         const message = error instanceof SocialDestinationsError ? error.message : "Não foi possível configurar a publicação no Facebook.";
         return NextResponse.json({ error: message }, { status: 400 });
+      }
+    }
+    if (tiktokDestination) {
+      try {
+        await applyTikTokDestination(postId, userId, tiktokDestination);
+      } catch {
+        // Nada foi enviado a nenhuma rede ainda: desfaz a criação inteira.
+        await deleteUnsentPostForUser(postId, userId).catch(() => undefined);
+        return NextResponse.json({ error: "Não foi possível configurar a publicação no TikTok." }, { status: 400 });
       }
     }
     return NextResponse.json({ postId }, { status: 201 });

@@ -21,9 +21,11 @@ import {
 } from "@/lib/facebook/backend/social-destination-repository";
 import { FACEBOOK_CAPTION_MAX_LENGTH, facebookSupportFor, type FacebookPostKind } from "@/lib/facebook/facebook-media-rules";
 import { needsPageReconnect } from "@/lib/facebook/backend/facebook-publish-errors";
+import { needsTikTokReconnect } from "@/lib/tiktok/backend/tiktok-errors";
 import type { PublicationDestinationView } from "@/lib/facebook/destination-view";
 import { DENY_MESSAGES } from "@/lib/facebook/destination-policy";
 import { isInstagramRadarPost } from "@/lib/instagram-radar/backend/radar-repository";
+import { readTikTokDestination, type TikTokDestinationRequest } from "@/lib/tiktok/backend/tiktok-destinations-service";
 
 export type { PublicationDestinationView };
 
@@ -46,6 +48,11 @@ export interface SocialDestinationsRequest {
   facebookPageIds: string[];
   /** Legenda específica do Facebook; vazia/null = usa a legenda principal. */
   facebookCaption: string | null;
+  /**
+   * TikTok: ausente (undefined) = não mexe no destino TikTok existente;
+   * null = sem TikTok; objeto = conta + configurações consentidas.
+   */
+  tiktok?: TikTokDestinationRequest | null;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -54,10 +61,15 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * Lê `destinations` do corpo. Ausente = comportamento histórico (só
  * Instagram) — telas e integrações antigas continuam iguais.
  */
-export function readSocialDestinations(raw: unknown): { value: SocialDestinationsRequest | null } | { error: string } {
+export function readSocialDestinations(
+  raw: unknown,
+  options: { hasExistingTikTok?: boolean } = {},
+): { value: SocialDestinationsRequest | null } | { error: string } {
   if (raw === undefined || raw === null) return { value: null };
   if (typeof raw !== "object" || Array.isArray(raw)) return { error: "destinations inválido." };
-  const { instagram, facebookPageIds, facebookCaption } = raw as Record<string, unknown>;
+  const { instagram, facebookPageIds, facebookCaption, tiktok } = raw as Record<string, unknown>;
+  const tiktokResult = readTikTokDestination(tiktok);
+  if ("error" in tiktokResult) return { error: tiktokResult.error };
   if (instagram !== undefined && typeof instagram !== "boolean") return { error: "destinations.instagram precisa ser verdadeiro ou falso." };
   if (facebookPageIds !== undefined && (!Array.isArray(facebookPageIds) || facebookPageIds.some((id) => typeof id !== "string" || !UUID.test(id)))) {
     return { error: "destinations.facebookPageIds inválido." };
@@ -73,8 +85,10 @@ export function readSocialDestinations(raw: unknown): { value: SocialDestination
     instagram: instagram !== false,
     facebookPageIds: pageIds,
     facebookCaption: typeof facebookCaption === "string" && facebookCaption.trim() ? facebookCaption : null,
+    ...(tiktokResult.value !== undefined ? { tiktok: tiktokResult.value } : {}),
   };
-  if (!value.instagram && value.facebookPageIds.length === 0) {
+  const hasTikTok = value.tiktok ? true : value.tiktok === undefined && Boolean(options.hasExistingTikTok);
+  if (!value.instagram && value.facebookPageIds.length === 0 && !hasTikTok) {
     return { error: "Escolha pelo menos uma rede social para publicar." };
   }
   if (pageIds.length > 5) return { error: "Escolha no máximo 5 Páginas do Facebook por publicação." };
@@ -238,6 +252,14 @@ export function toDestinationView(row: DestinationSummary): PublicationDestinati
     captionOverride: row.captionOverride,
     facebookPageRef: row.facebookPageRef,
     blocked: row.status === "CANCELLED" && row.lastErrorReason === UNAUTHORIZED_DESTINATION_REASON,
+    ...(row.platform === "tiktok"
+      ? {
+          needsReconnect: needsTikTokReconnect(row.lastErrorReason),
+          tiktokAccountRef: row.tiktokAccountRef,
+          tiktokMode: row.platformSettings?.mode === "inbox" ? ("inbox" as const) : row.platformSettings?.mode === "direct" ? ("direct" as const) : null,
+          tiktokPrivacyLevel: typeof row.platformSettings?.privacyLevel === "string" ? row.platformSettings.privacyLevel : null,
+        }
+      : {}),
   };
 }
 
