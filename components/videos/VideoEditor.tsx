@@ -1,20 +1,25 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
+import { useAutoEditSettings } from "@/components/videos/useAutoEditSettings";
+import { VideoAutoEditSettings } from "@/components/videos/VideoAutoEditSettings";
+import { VideoPartsPanel } from "@/components/videos/VideoPartsPanel";
 import { VideoSpeechControls, type EditorSpeech } from "@/components/videos/VideoSpeechControls";
 import { POST_FONTS } from "@/lib/instagram/fonts";
 import { captionAt } from "@/lib/videos/editor-speech";
-import { defaultVideoText, drawVideoText, paintVideoCaption, videoTextPositions, type VideoText } from "@/lib/videos/video-text";
+import { PartsQueue, type VideoPart } from "@/lib/videos/parts-queue";
+import { equalBoundaries, partFileName, partLabel, partsZipName, planParts, sliceNarration } from "@/lib/videos/split-parts";
+import { defaultVideoText, drawVideoText, paintPartLabel, paintVideoCaption, videoTextPositions, type VideoText } from "@/lib/videos/video-text";
 import {
+  anchorWatermark,
   editVideo,
   MIN_WATERMARK_SCALE,
   VideoEditError,
   watermarkPositions,
   watermarkRect,
   type FreeWatermark,
-  type WatermarkPlacement,
   type WatermarkPosition,
 } from "@/lib/videos/edit-video";
 
@@ -48,15 +53,24 @@ function useObjectUrl() {
   return [url, setUrl] as const;
 }
 
+function copyCanvas(source: HTMLCanvasElement) {
+  const canvas = document.createElement("canvas");
+  canvas.width = source.width;
+  canvas.height = source.height;
+  canvas.getContext("2d")?.drawImage(source, 0, 0);
+  return canvas;
+}
+
 export function VideoEditor() {
+  const { status: settingsStatus, settings, logoUrl, save, update, changeLogo, restore, reload } = useAutoEditSettings();
+  const { partCount, numbering } = settings;
+  const { placement, opacity: logoOpacity, visible: logoVisible } = settings.logo;
   const [file, setFile] = useState<File>();
   const [videoUrl, setVideoUrl] = useObjectUrl();
-  const [logoUrl, setLogoUrl] = useObjectUrl();
   const [resultUrl, setResultUrl] = useObjectUrl();
   const [resultName, setResultName] = useState("");
   const [meta, setMeta] = useState<{ width: number; height: number; duration: number }>();
-  const [logoRatio, setLogoRatio] = useState<number>();
-  const [placement, setPlacement] = useState<WatermarkPlacement>("bottom-right");
+  const [loadedLogo, setLoadedLogo] = useState<{ url: string; ratio?: number }>();
   const [videoText, setVideoText] = useState<VideoText>(defaultVideoText);
   const [speech, setSpeech] = useState<EditorSpeech>();
   const [speechBusy, setSpeechBusy] = useState(false);
@@ -66,12 +80,15 @@ export function VideoEditor() {
   const [end, setEnd] = useState("");
   const [progress, setProgress] = useState<number>();
   const [videoError, setVideoError] = useState("");
-  const [logoError, setLogoError] = useState("");
+  const [parts, setParts] = useState<VideoPart[]>([]);
+  const [partsJob, setPartsJob] = useState({ id: 0, zipName: "" });
+  const [preparing, setPreparing] = useState(false);
   const [exportError, setExportError] = useState("");
   const video = useRef<HTMLVideoElement>(null);
   const logo = useRef<HTMLImageElement>(null);
   const logoInput = useRef<HTMLInputElement>(null);
   const textCanvas = useRef<HTMLCanvasElement>(null);
+  const labelCanvas = useRef<HTMLCanvasElement>(null);
   const captionCanvas = useRef<HTMLCanvasElement>(null);
   const narrationPlayer = useRef<HTMLAudioElement>(null);
   const listenPlayer = useRef<HTMLAudioElement>(null);
@@ -79,8 +96,15 @@ export function VideoEditor() {
   const exportJob = useRef<AbortController | null>(null);
   const logoGesture = useRef<LogoGesture | null>(null);
   const lastCorner = useRef<WatermarkPosition>("bottom-right");
+  const partsQueue = useRef<PartsQueue | null>(null);
+  const planJob = useRef<symbol | null>(null);
+  const justImported = useRef(false);
 
-  useEffect(() => () => exportJob.current?.abort(), []);
+  useEffect(() => () => {
+    exportJob.current?.abort();
+    planJob.current = null;
+    partsQueue.current?.dispose();
+  }, []);
 
   useLayoutEffect(() => {
     if (textCanvas.current) drawVideoText(textCanvas.current, videoText);
@@ -101,6 +125,15 @@ export function VideoEditor() {
   }, [speech, validRange, startSeconds, endSeconds]);
   const previewCaption = captionAt(captions, previewTime).trim();
   const exporting = progress !== undefined;
+  const processingParts = preparing || parts.some(({ status }) => status === "waiting" || status === "processing");
+  const busy = exporting || processingParts;
+  const logoRatio = loadedLogo?.url === logoUrl ? loadedLogo?.ratio : undefined;
+  const logoError = logoUrl && loadedLogo?.url === logoUrl && !logoRatio ? "Não foi possível abrir o logo. Escolha uma imagem PNG, JPG ou WebP." : "";
+  const waitingLogo = Boolean(logoUrl && logoVisible && !logoRatio);
+  const canExport = validRange && !busy && !speechBusy && !narrationTooLong && !waitingLogo;
+  const previewPart = validRange
+    ? Math.min(partCount, Math.max(1, equalBoundaries(startSeconds, endSeconds, partCount).filter((boundary) => boundary <= previewTime).length))
+    : 1;
   const textScale = meta ? Math.min(1, 4096 / Math.max(meta.width, meta.height)) : 1;
   const overlay = meta && logoRatio ? watermarkRect(meta.width, meta.height, logoRatio, placement) : null;
   const freePlacement = typeof placement !== "string";
@@ -113,13 +146,45 @@ export function VideoEditor() {
     if (previewCaption) paintVideoCaption(context, previewCaption);
   }, [meta, previewCaption]);
 
+  useLayoutEffect(() => {
+    const context = labelCanvas.current?.getContext("2d");
+    if (!context) return;
+    context.clearRect(0, 0, context.canvas.width, context.canvas.height);
+    paintPartLabel(context, partLabel(previewPart), numbering);
+  }, [meta, previewPart, numbering]);
+
+  // Processamento automático: uma única vez por importação, quando vídeo, configurações e logo estiverem prontos.
+  const processImport = useEffectEvent(() => {
+    if (!justImported.current || (settings.autoProcess && waitingLogo && !logoError)) return;
+    justImported.current = false;
+    if (!settings.autoProcess) return;
+    if (waitingLogo) setExportError("O processamento automático não começou porque o logo não abriu. Troque ou remova o logo e gere as partes.");
+    else void generateParts();
+  });
+  useEffect(() => {
+    if (!meta || settingsStatus === "loading") return;
+    const timer = setTimeout(processImport);
+    return () => clearTimeout(timer);
+  }, [meta, settingsStatus, logoUrl, loadedLogo]);
+
   function clearResult() {
     setResultUrl(undefined);
     setExportError("");
     previewEnd.current = null;
   }
 
+  function clearParts() {
+    planJob.current = null;
+    partsQueue.current?.dispose();
+    partsQueue.current = null;
+    setParts([]);
+  }
+
   function selectVideo(nextFile?: File) {
+    clearResult();
+    clearParts();
+    logoGesture.current = null;
+    justImported.current = Boolean(nextFile);
     setFile(nextFile);
     setVideoUrl(nextFile ? URL.createObjectURL(nextFile) : undefined);
     setMeta(undefined);
@@ -131,7 +196,6 @@ export function VideoEditor() {
     setSpeechBusy(false);
     setNarrationUrl(undefined);
     setPreviewTime(0);
-    selectLogo();
   }
 
   function applySpeech(next?: EditorSpeech) {
@@ -169,20 +233,18 @@ export function VideoEditor() {
   function selectLogo(nextFile?: File) {
     clearResult();
     logoGesture.current = null;
-    setLogoUrl(nextFile ? URL.createObjectURL(nextFile) : undefined);
-    setLogoRatio(undefined);
-    setLogoError("");
+    changeLogo(nextFile);
     if (!nextFile && logoInput.current) logoInput.current.value = "";
   }
 
-  function changePlacement(next: WatermarkPlacement) {
+  function updateLogo(change: Partial<typeof settings.logo>) {
     clearResult();
-    if (typeof next !== "string" && meta && logoRatio) {
-      const rect = watermarkRect(meta.width, meta.height, logoRatio, next);
-      setPlacement({ x: rect.x, y: rect.y, scale: Math.max(rect.width, rect.height) });
-    } else {
-      setPlacement(next);
-    }
+    update({ logo: { ...settings.logo, ...change } });
+  }
+
+  function changePlacement(next: WatermarkPosition | FreeWatermark) {
+    if (typeof next === "string") updateLogo({ placement: next });
+    else if (meta && logoRatio) updateLogo({ placement: anchorWatermark(watermarkRect(meta.width, meta.height, logoRatio, next)) });
   }
 
   function choosePosition(value: WatermarkPosition | "free") {
@@ -266,7 +328,7 @@ export function VideoEditor() {
   }
 
   async function exportVideo() {
-    if (!file || !validRange || (logoUrl && !logoRatio) || exportJob.current || speechBusy || narrationTooLong) return;
+    if (!file || !canExport || exportJob.current) return;
     const job = new AbortController();
     exportJob.current = job;
     video.current?.pause();
@@ -276,7 +338,7 @@ export function VideoEditor() {
 
     try {
       const result = await editVideo({
-        file, start: startSeconds, end: endSeconds, logo: logo.current, placement, textOverlay: textCanvas.current, signal: job.signal,
+        file, start: startSeconds, end: endSeconds, logo: logo.current, placement, logoOpacity, textOverlay: textCanvas.current, signal: job.signal,
         captions, narration,
         onProgress: (fraction) => setProgress(Math.round(fraction * 100)),
       });
@@ -295,9 +357,58 @@ export function VideoEditor() {
     }
   }
 
+  async function generateParts() {
+    if (!file || !meta || !canExport) return;
+    const job = Symbol();
+    clearResult();
+    clearParts();
+    planJob.current = job;
+    video.current?.pause();
+    listenPlayer.current?.pause();
+    setPreparing(true);
+
+    // Cópia do que está na tela: "Tentar novamente" refaz a parte igual às outras, mesmo que a edição mude depois.
+    const width = Math.max(1, Math.round(meta.width * textScale));
+    const height = Math.max(1, Math.round(meta.height * textScale));
+    const logoImage = logo.current;
+    const text = textCanvas.current && copyCanvas(textCanvas.current);
+
+    try {
+      const ranges = await planParts(file, startSeconds, endSeconds, partCount);
+      if (planJob.current !== job) return;
+      const queue = new PartsQueue(ranges, async (range, signal, onProgress) => {
+        let textOverlay = text;
+        if (numbering.enabled) {
+          textOverlay = document.createElement("canvas");
+          textOverlay.width = width;
+          textOverlay.height = height;
+          const context = textOverlay.getContext("2d");
+          if (!context) throw new VideoEditError("Não foi possível aplicar a numeração neste dispositivo.");
+          if (text) context.drawImage(text, 0, 0);
+          paintPartLabel(context, partLabel(range.number), numbering);
+        }
+        const { blob, extension } = await editVideo({
+          file, start: range.start, end: range.end, logo: logoImage, placement, logoOpacity, textOverlay, captions,
+          narration: narration && sliceNarration(narration, range.start - startSeconds, range.end - startSeconds),
+          signal, onProgress,
+        });
+        return { blob, name: partFileName(file.name, range.number, extension) };
+      }, setParts);
+      partsQueue.current = queue;
+      setPartsJob((previous) => ({ id: previous.id + 1, zipName: partsZipName(file.name) }));
+      void queue.run();
+    } catch (error) {
+      if (planJob.current === job) {
+        setExportError(error instanceof VideoEditError ? error.message : "Não foi possível dividir este vídeo. Tente com outro arquivo ou no Chrome ou Edge atualizado.");
+      }
+    } finally {
+      setPreparing(false);
+    }
+  }
+
   return (
     <div>
-      <fieldset disabled={exporting} className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+      <div className={`grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] ${parts.length ? "lg:grid-rows-[auto_1fr]" : ""}`}>
         <div className="min-w-0 space-y-4 rounded-xl border border-zinc-200 bg-white p-4 sm:p-5 lg:sticky lg:top-20 lg:self-start">
           <div>
             <label htmlFor="editor-video" className="mb-2 block text-sm font-semibold text-zinc-900">Arquivo de vídeo</label>
@@ -305,6 +416,7 @@ export function VideoEditor() {
               id="editor-video"
               type="file"
               accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
+              disabled={busy}
               onChange={(event) => selectVideo(event.target.files?.[0])}
               className={fileInputClass}
               aria-describedby="editor-video-formats"
@@ -357,7 +469,7 @@ export function VideoEditor() {
                     syncNarration(element);
                   }}
                 />
-                {logoUrl && !logoError && (
+                {logoUrl && logoVisible && !logoError && (
                   <div
                     className="pointer-events-none absolute inset-auto"
                     style={overlay ? {
@@ -375,10 +487,11 @@ export function VideoEditor() {
                       alt=""
                       draggable={false}
                       className="block size-full"
-                      onLoad={(event) => setLogoRatio(event.currentTarget.naturalWidth / event.currentTarget.naturalHeight)}
-                      onError={() => setLogoError("Não foi possível abrir o logo. Escolha uma imagem PNG, JPG ou WebP.")}
+                      style={{ opacity: logoOpacity }}
+                      onLoad={(event) => setLoadedLogo({ url: logoUrl, ratio: event.currentTarget.naturalWidth / event.currentTarget.naturalHeight })}
+                      onError={() => setLoadedLogo({ url: logoUrl })}
                     />
-                    {freePlacement && overlay && !exporting && (
+                    {freePlacement && overlay && !busy && (
                       <>
                         <button
                           type="button"
@@ -418,6 +531,16 @@ export function VideoEditor() {
                     className="pointer-events-none absolute inset-0 size-full"
                   />
                 )}
+                {meta && numbering.enabled && (
+                  <canvas
+                    ref={labelCanvas}
+                    width={Math.max(1, Math.round(meta.width * textScale))}
+                    height={Math.max(1, Math.round(meta.height * textScale))}
+                    role="img"
+                    aria-label={`Numeração na prévia: ${partLabel(previewPart)}`}
+                    className="pointer-events-none absolute inset-0 size-full"
+                  />
+                )}
                 {meta && previewCaption && (
                   <canvas
                     ref={captionCanvas}
@@ -437,9 +560,20 @@ export function VideoEditor() {
               A prévia aparece aqui ao selecionar um vídeo.
             </div>
           )}
+          {preparing && <p role="status" className="text-sm text-zinc-700">Preparando a divisão…</p>}
+          {exportError && <p role="alert" className="text-sm text-red-700">{exportError}</p>}
         </div>
+        {parts.length > 0 && (
+          <VideoPartsPanel key={partsJob.id} parts={parts} zipName={partsJob.zipName}
+            onRetry={(numbers) => void partsQueue.current?.retry(numbers)} onCancel={() => partsQueue.current?.cancel()} />
+        )}
 
-        <div className="min-w-0 divide-y divide-zinc-200 rounded-xl border border-zinc-200 bg-white px-4 sm:px-5">
+        <fieldset disabled={busy} className={`min-w-0 self-start divide-y divide-zinc-200 rounded-xl border border-zinc-200 bg-white px-4 sm:px-5 ${parts.length ? "lg:col-start-2 lg:row-span-2 lg:row-start-1" : ""}`}>
+          <VideoAutoEditSettings status={settingsStatus} settings={settings} save={save}
+            duration={validRange ? endSeconds - startSeconds : undefined}
+            onChange={update} onReload={reload}
+            onRestore={() => { clearResult(); if (logoInput.current) logoInput.current.value = ""; restore(); }} />
+
           <section className="space-y-3 py-4" aria-labelledby="editor-trim-heading">
             <h2 id="editor-trim-heading" className="text-base font-semibold text-zinc-900">Cortar vídeo</h2>
             <div className="grid grid-cols-2 gap-3">
@@ -471,13 +605,27 @@ export function VideoEditor() {
             <h2 id="editor-watermark-heading" className="text-base font-semibold text-zinc-900">Marca d’água</h2>
             <div>
               <label htmlFor="editor-logo" className="mb-1 block text-sm text-zinc-700">Logo (opcional)</label>
-              <input id="editor-logo" ref={logoInput} type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" disabled={!meta}
+              <input id="editor-logo" ref={logoInput} type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" disabled={settingsStatus === "loading"}
                 className={fileInputClass} onChange={(event) => selectLogo(event.target.files?.[0])} aria-describedby="editor-logo-formats" />
-              <p id="editor-logo-formats" className="mt-2 text-xs text-zinc-600">PNG, JPG ou WebP. Use PNG para um fundo transparente.</p>
+              <p id="editor-logo-formats" className="mt-2 text-xs text-zinc-600">PNG, JPG ou WebP. Use PNG para um fundo transparente. O logo e os ajustes abaixo valem também para os próximos vídeos.</p>
               {logoError && <p role="alert" className="mt-2 text-sm text-red-700">{logoError}</p>}
             </div>
             {logoUrl && (
               <div className="space-y-2">
+                <div className="flex items-center gap-3">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- Miniatura do arquivo local do logo. */}
+                  <img src={logoUrl} alt="Logo atual" className="size-14 rounded-md border border-zinc-200 bg-zinc-200 object-contain" />
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-zinc-900">
+                    <input type="checkbox" className="size-4 accent-teal-700" checked={logoVisible} onChange={(event) => updateLogo({ visible: event.target.checked })} />
+                    Mostrar logo nos vídeos
+                  </label>
+                </div>
+                <label className="block text-sm text-zinc-700">
+                  <span>Opacidade do logo</span>
+                  <input type="range" min={10} max={100} value={Math.round(logoOpacity * 100)} aria-valuetext={`${Math.round(logoOpacity * 100)}%`}
+                    onChange={(event) => updateLogo({ opacity: event.target.valueAsNumber / 100 })}
+                    className="block h-9 w-full cursor-pointer accent-teal-700" />
+                </label>
                 <label className="block space-y-1 text-sm text-zinc-700">
                   <span>Posição do logo</span>
                   <select
@@ -575,12 +723,15 @@ export function VideoEditor() {
             </div>
             <p className="text-xs text-zinc-600">O texto aparece durante todo o trecho exportado.</p>
           </section>
-        </div>
-      </fieldset>
+        </fieldset>
+      </div>
 
       <div className="mt-5 flex flex-wrap items-center gap-3">
-        <Button type="button" disabled={exporting || speechBusy || narrationTooLong || !validRange || Boolean(logoUrl && !logoRatio)} onClick={exportVideo} className={disabledClass}>
-          Exportar vídeo
+        <Button type="button" disabled={!canExport} onClick={() => void generateParts()} className={disabledClass}>
+          {partCount === 1 ? "Gerar 1 parte" : `Gerar ${partCount} partes`}
+        </Button>
+        <Button type="button" variant="secondary" disabled={!canExport} onClick={exportVideo} className={disabledClass}>
+          Exportar sem dividir
         </Button>
         {exporting && (
           <>
@@ -594,8 +745,8 @@ export function VideoEditor() {
           </a>
         )}
       </div>
+      {numbering.enabled && <p className="mt-2 text-xs text-zinc-600">A numeração entra só nas partes, não no vídeo exportado sem dividir.</p>}
       {narrationTooLong && <p role="status" className="mt-3 text-sm text-red-700">A narração é mais longa que o corte. Amplie o trecho ou gere uma narração mais curta para exportar.</p>}
-      {exportError && <p role="alert" className="mt-3 text-sm text-red-700">{exportError}</p>}
     </div>
   );
 }

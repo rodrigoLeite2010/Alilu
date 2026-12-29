@@ -80,6 +80,7 @@ import {
   Copy,
   CircleAlert,
   Loader,
+  Download,
   type LucideIcon,
 } from "lucide-react";
 
@@ -174,6 +175,7 @@ const iconMap: Record<string, LucideIcon> = {
   copy: Copy,
   "circle-alert": CircleAlert,
   loader: Loader,
+  download: Download,
 };
 
 export interface IconProps {

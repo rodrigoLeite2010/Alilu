@@ -17,7 +17,18 @@ export interface FreeWatermark {
   scale: number;
 }
 
-export type WatermarkPlacement = WatermarkPosition | FreeWatermark;
+/**
+ * Posição livre independente do formato do quadro: 0 encosta na margem
+ * esquerda/superior e 1 na direita/inferior. É a forma salva por usuário:
+ * um logo no canto continua no canto em vídeos com outra proporção.
+ */
+export interface AnchoredWatermark {
+  alignX: number;
+  alignY: number;
+  scale: number;
+}
+
+export type WatermarkPlacement = WatermarkPosition | FreeWatermark | AnchoredWatermark;
 export const MIN_WATERMARK_SCALE = 0.05;
 
 export class VideoEditError extends Error {}
@@ -27,9 +38,11 @@ export function watermarkRect(width: number, height: number, logoRatio: number, 
   if (typeof placement !== "string") {
     const logoWidth = Math.min(1, 1 / heightPerWidth) * Math.min(1, Math.max(MIN_WATERMARK_SCALE, placement.scale));
     const logoHeight = Math.min(1, logoWidth * heightPerWidth);
+    const x = "alignX" in placement ? placement.alignX * (1 - logoWidth) : placement.x;
+    const y = "alignY" in placement ? placement.alignY * (1 - logoHeight) : placement.y;
     return {
-      x: Math.max(0, Math.min(1 - logoWidth, placement.x)),
-      y: Math.max(0, Math.min(1 - logoHeight, placement.y)),
+      x: Math.max(0, Math.min(1 - logoWidth, x)),
+      y: Math.max(0, Math.min(1 - logoHeight, y)),
       width: logoWidth,
       height: logoHeight,
     };
@@ -46,12 +59,18 @@ export function watermarkRect(width: number, height: number, logoRatio: number, 
   };
 }
 
+export function anchorWatermark(rect: ReturnType<typeof watermarkRect>): AnchoredWatermark {
+  const align = (position: number, size: number) => size < 1 ? Math.min(1, position / (1 - size)) : 0;
+  return { alignX: align(rect.x, rect.width), alignY: align(rect.y, rect.height), scale: Math.max(rect.width, rect.height) };
+}
+
 interface EditVideoOptions {
   file: File;
   start: number;
   end: number;
   logo?: HTMLImageElement | null;
   placement?: WatermarkPlacement;
+  logoOpacity?: number;
   textOverlay?: HTMLCanvasElement | null;
   captions?: readonly VideoCaption[];
   narration?: AudioBuffer;
@@ -59,7 +78,7 @@ interface EditVideoOptions {
   onProgress: (progress: number) => void;
 }
 
-export async function editVideo({ file, start, end, logo, placement = "bottom-right", textOverlay, captions = [], narration, signal, onProgress }: EditVideoOptions) {
+export async function editVideo({ file, start, end, logo, placement = "bottom-right", logoOpacity = 1, textOverlay, captions = [], narration, signal, onProgress }: EditVideoOptions) {
   if (typeof VideoEncoder === "undefined" || typeof VideoDecoder === "undefined") {
     throw new VideoEditError("Este navegador não oferece suporte à exportação. Tente no Chrome ou Edge atualizado.");
   }
@@ -86,7 +105,9 @@ export async function editVideo({ file, start, end, logo, placement = "bottom-ri
     sample.draw(context, 0, 0);
     if (logo) {
       const rect = watermarkRect(width, height, logo.naturalWidth / logo.naturalHeight, placement);
+      context.globalAlpha = logoOpacity;
       context.drawImage(logo, rect.x * width, rect.y * height, rect.width * width, rect.height * height);
+      context.globalAlpha = 1;
     }
     if (textOverlay) context.drawImage(textOverlay, 0, 0, width, height);
     const caption = captionAt(captions, start + sample.timestamp);
